@@ -27,7 +27,9 @@ import {
 } from '../lib/weekCommitmentCache'
 import {
   loadWeekCommitmentStoreMerged,
+  mergeStores,
   syncWeekCommitmentStore,
+  upsertWeekCommitmentTaskDone,
 } from '../lib/weekCommitmentCloud'
 import { registerWeekCommitmentFlusher } from '../lib/weekCommitmentFlush'
 
@@ -158,8 +160,11 @@ export function WeekCommitmentProvider({
       try {
         const merged = await loadWeekCommitmentStoreMerged(userId)
         if (cancelled) return
-        storeRef.current = merged
-        setStore(merged)
+        // Keep any toggles the user made while cloud fetch was in flight.
+        const withLive = mergeStores(merged, storeRef.current)
+        storeRef.current = withLive
+        saveWeekCommitmentStoreLocal(userId, withLive)
+        setStore(withLive)
       } catch (e) {
         console.warn('[weekCommitments] load failed', e)
         if (!cancelled) {
@@ -371,8 +376,16 @@ export function WeekCommitmentProvider({
         }))
       },
       togglePlacementTask: (placementId, taskId) => {
-        // Complete/uncomplete must hit cloud immediately — preview vs 8l2v
-        // are different origins, so a delayed sync is often lost on tab close.
+        const now = new Date().toISOString()
+        const current = storeRef.current.placements
+          .find((p) => p.id === placementId)
+          ?.tasks.find((t) => t.id === taskId)
+        if (!current) return
+        const toggled: CommitmentPlacementTask = {
+          ...current,
+          done: !current.done,
+          updatedAt: now,
+        }
         updateStore(
           (prev) => ({
             ...prev,
@@ -380,14 +393,16 @@ export function WeekCommitmentProvider({
               if (p.id !== placementId) return p
               return {
                 ...p,
-                tasks: p.tasks.map((t) =>
-                  t.id === taskId ? { ...t, done: !t.done } : t,
-                ),
+                tasks: p.tasks.map((t) => (t.id === taskId ? toggled : t)),
               }
             }),
           }),
           { immediate: true },
         )
+        void upsertWeekCommitmentTaskDone(userId, {
+          ...toggled,
+          placementId,
+        }).catch((e) => console.warn('[weekCommitments] task done upsert failed', e))
       },
       deletePlacementTask: (placementId, taskId) => {
         updateStore((prev) => ({
