@@ -261,7 +261,20 @@ export async function loadWeekCommitmentStoreMerged(
     local.placements.length > cloud.placements.length ||
     local.placements.some((lp) => !cloud.placements.some((cp) => cp.id === lp.id))
 
-  if (richerLocal || cloud.commitments.length === 0 && local.commitments.length > 0) {
+  const localHasDoneCloudMissing = local.placements.some((lp) => {
+    const cloudPlacement = cloud.placements.find((cp) => cp.id === lp.id)
+    return lp.tasks.some((lt) => {
+      if (!lt.done) return false
+      const cloudTask = cloudPlacement?.tasks.find((ct) => ct.id === lt.id)
+      return !cloudTask || !cloudTask.done
+    })
+  })
+
+  if (
+    richerLocal ||
+    localHasDoneCloudMissing ||
+    (cloud.commitments.length === 0 && local.commitments.length > 0)
+  ) {
     try {
       await syncWeekCommitmentStore(userId, merged)
     } catch (e) {
