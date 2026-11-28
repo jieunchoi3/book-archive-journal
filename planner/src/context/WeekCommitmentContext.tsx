@@ -121,9 +121,14 @@ export function WeekCommitmentProvider({
   )
 
   const scheduleSync = useCallback(
-    (next: WeekCommitmentStore) => {
+    (next: WeekCommitmentStore, immediate = false) => {
       persistLocal(next)
       if (syncTimer.current) clearTimeout(syncTimer.current)
+      if (immediate) {
+        syncTimer.current = null
+        void enqueueSync(next)
+        return
+      }
       syncTimer.current = setTimeout(() => {
         syncTimer.current = null
         void enqueueSync(storeRef.current)
@@ -172,27 +177,34 @@ export function WeekCommitmentProvider({
   }, [userId])
 
   useEffect(() => {
-    const onPageHide = () => {
+    const persistAndSync = () => {
+      // Sync local first (sync), then kick cloud flush. Keepalive helps the
+      // request finish after the tab closes when the browser allows it.
+      persistLocal(storeRef.current)
       void flushSync()
     }
+    const onPageHide = () => persistAndSync()
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') void flushSync()
+      if (document.visibilityState === 'hidden') persistAndSync()
     }
     window.addEventListener('pagehide', onPageHide)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.removeEventListener('pagehide', onPageHide)
       document.removeEventListener('visibilitychange', onVisibility)
-      void flushSync()
+      persistAndSync()
     }
-  }, [flushSync])
+  }, [flushSync, persistLocal])
 
   const updateStore = useCallback(
-    (updater: (prev: WeekCommitmentStore) => WeekCommitmentStore) => {
+    (
+      updater: (prev: WeekCommitmentStore) => WeekCommitmentStore,
+      options?: { immediate?: boolean },
+    ) => {
       setStore((prev) => {
         const next = updater(prev)
         storeRef.current = next
-        scheduleSync(next)
+        scheduleSync(next, options?.immediate === true)
         return next
       })
     },
@@ -359,18 +371,23 @@ export function WeekCommitmentProvider({
         }))
       },
       togglePlacementTask: (placementId, taskId) => {
-        updateStore((prev) => ({
-          ...prev,
-          placements: prev.placements.map((p) => {
-            if (p.id !== placementId) return p
-            return {
-              ...p,
-              tasks: p.tasks.map((t) =>
-                t.id === taskId ? { ...t, done: !t.done } : t,
-              ),
-            }
+        // Complete/uncomplete must hit cloud immediately — preview vs 8l2v
+        // are different origins, so a delayed sync is often lost on tab close.
+        updateStore(
+          (prev) => ({
+            ...prev,
+            placements: prev.placements.map((p) => {
+              if (p.id !== placementId) return p
+              return {
+                ...p,
+                tasks: p.tasks.map((t) =>
+                  t.id === taskId ? { ...t, done: !t.done } : t,
+                ),
+              }
+            }),
           }),
-        }))
+          { immediate: true },
+        )
       },
       deletePlacementTask: (placementId, taskId) => {
         updateStore((prev) => ({
