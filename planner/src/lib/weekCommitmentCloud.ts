@@ -38,6 +38,7 @@ type TaskRow = {
   repeat_weekly: boolean
   source_default_id: string | null
   sort_order: number
+  updated_at?: string | null
 }
 
 function normalizeDefaultTasks(raw: unknown): CommitmentDefaultTask[] {
@@ -51,6 +52,12 @@ function normalizeDefaultTasks(raw: unknown): CommitmentDefaultTask[] {
     }))
 }
 
+function parseTs(value?: string | null): number {
+  if (!value) return 0
+  const ms = Date.parse(value)
+  return Number.isFinite(ms) ? ms : 0
+}
+
 function rowToCommitment(row: CommitmentRow): WeekCommitment {
   return {
     id: row.id,
@@ -59,6 +66,41 @@ function rowToCommitment(row: CommitmentRow): WeekCommitment {
     targetPerWeek: row.target_per_week ?? 1,
     defaultTasks: normalizeDefaultTasks(row.default_tasks),
     sortOrder: row.sort_order ?? 0,
+  }
+}
+
+function rowToTask(row: TaskRow): CommitmentPlacementTask {
+  return {
+    id: row.id,
+    label: row.label,
+    done: row.done,
+    repeatWeekly: row.repeat_weekly,
+    sourceDefaultId: row.source_default_id ?? undefined,
+    sortOrder: row.sort_order ?? 0,
+    updatedAt: row.updated_at ?? undefined,
+  }
+}
+
+/** Prefer the newest edit for done/label; never let a stale cache undo a cloud completion. */
+export function mergePlacementTask(
+  a: CommitmentPlacementTask,
+  b: CommitmentPlacementTask,
+): CommitmentPlacementTask {
+  const aTs = parseTs(a.updatedAt)
+  const bTs = parseTs(b.updatedAt)
+  if (bTs > aTs) return { ...a, ...b, id: a.id }
+  if (aTs > bTs) return { ...b, ...a, id: a.id }
+
+  // No usable timestamps: keep structural fields from b (usually local), but if only
+  // one side is done, keep done=true so a stale false cache cannot wipe a completion.
+  const done = a.done === b.done ? b.done : true
+  const updatedAt = a.updatedAt ?? b.updatedAt
+  return {
+    ...a,
+    ...b,
+    id: a.id,
+    done,
+    updatedAt,
   }
 }
 
@@ -75,14 +117,7 @@ export async function fetchWeekCommitmentStore(userId: string): Promise<WeekComm
   const tasksByPlacement = new Map<string, CommitmentPlacementTask[]>()
   for (const row of (tRes.data ?? []) as TaskRow[]) {
     const list = tasksByPlacement.get(row.placement_id) ?? []
-    list.push({
-      id: row.id,
-      label: row.label,
-      done: row.done,
-      repeatWeekly: row.repeat_weekly,
-      sourceDefaultId: row.source_default_id ?? undefined,
-      sortOrder: row.sort_order ?? 0,
-    })
+    list.push(rowToTask(row))
     tasksByPlacement.set(row.placement_id, list)
   }
 
@@ -103,7 +138,10 @@ export async function fetchWeekCommitmentStore(userId: string): Promise<WeekComm
   }
 }
 
-function mergeStores(cloud: WeekCommitmentStore, local: WeekCommitmentStore): WeekCommitmentStore {
+export function mergeStores(
+  cloud: WeekCommitmentStore,
+  local: WeekCommitmentStore,
+): WeekCommitmentStore {
   const commitments = new Map<string, WeekCommitment>()
   for (const c of cloud.commitments) commitments.set(c.id, c)
   for (const c of local.commitments) {
@@ -122,7 +160,7 @@ function mergeStores(cloud: WeekCommitmentStore, local: WeekCommitmentStore): We
     const taskMap = new Map(existing.tasks.map((t) => [t.id, t]))
     for (const t of p.tasks) {
       const prev = taskMap.get(t.id)
-      taskMap.set(t.id, prev ? { ...prev, ...t, id: t.id } : t)
+      taskMap.set(t.id, prev ? mergePlacementTask(prev, t) : t)
     }
     placements.set(p.id, {
       ...existing,
@@ -136,6 +174,26 @@ function mergeStores(cloud: WeekCommitmentStore, local: WeekCommitmentStore): We
     commitments: [...commitments.values()].sort((a, b) => a.sortOrder - b.sortOrder),
     placements: [...placements.values()],
   }
+}
+
+/** Fast path: one-row upsert so complete/uncomplete survives refresh. */
+export async function upsertWeekCommitmentTaskDone(
+  userId: string,
+  task: CommitmentPlacementTask & { placementId: string },
+): Promise<void> {
+  const updatedAt = task.updatedAt ?? new Date().toISOString()
+  const { error } = await supabase.from('week_commitment_tasks').upsert({
+    id: task.id,
+    user_id: userId,
+    placement_id: task.placementId,
+    label: task.label,
+    done: task.done,
+    repeat_weekly: task.repeatWeekly,
+    source_default_id: task.sourceDefaultId ?? null,
+    sort_order: task.sortOrder,
+    updated_at: updatedAt,
+  })
+  if (error) throw error
 }
 
 /** Upsert store without wiping unrelated planner tables. */
@@ -201,6 +259,7 @@ export async function syncWeekCommitmentStore(
         repeat_weekly: t.repeatWeekly,
         source_default_id: t.sourceDefaultId ?? null,
         sort_order: t.sortOrder,
+        updated_at: t.updatedAt ?? new Date().toISOString(),
       })
       if (tErr) errors.push(`task ${t.id}: ${tErr.message}`)
     }
@@ -244,24 +303,26 @@ export async function syncWeekCommitmentStore(
 export async function loadWeekCommitmentStoreMerged(
   userId: string,
 ): Promise<WeekCommitmentStore> {
-  const local = loadWeekCommitmentStoreLocal(userId)
+  const localBefore = loadWeekCommitmentStoreLocal(userId)
   let cloud = emptyCommitmentStore()
   try {
     cloud = await fetchWeekCommitmentStore(userId)
   } catch (e) {
     console.warn('[weekCommitments] cloud fetch failed, using local', e)
-    return local
+    return localBefore
   }
 
-  const merged = mergeStores(cloud, local)
+  // Re-read local after the network wait so toggles during fetch are not dropped.
+  const localAfter = loadWeekCommitmentStoreLocal(userId)
+  const merged = mergeStores(cloud, localAfter)
   saveWeekCommitmentStoreLocal(userId, merged)
 
   const richerLocal =
-    local.commitments.length > cloud.commitments.length ||
-    local.placements.length > cloud.placements.length ||
-    local.placements.some((lp) => !cloud.placements.some((cp) => cp.id === lp.id))
+    localAfter.commitments.length > cloud.commitments.length ||
+    localAfter.placements.length > cloud.placements.length ||
+    localAfter.placements.some((lp) => !cloud.placements.some((cp) => cp.id === lp.id))
 
-  const localHasDoneCloudMissing = local.placements.some((lp) => {
+  const localHasDoneCloudMissing = localAfter.placements.some((lp) => {
     const cloudPlacement = cloud.placements.find((cp) => cp.id === lp.id)
     return lp.tasks.some((lt) => {
       if (!lt.done) return false
@@ -273,7 +334,7 @@ export async function loadWeekCommitmentStoreMerged(
   if (
     richerLocal ||
     localHasDoneCloudMissing ||
-    (cloud.commitments.length === 0 && local.commitments.length > 0)
+    (cloud.commitments.length === 0 && localAfter.commitments.length > 0)
   ) {
     try {
       await syncWeekCommitmentStore(userId, merged)

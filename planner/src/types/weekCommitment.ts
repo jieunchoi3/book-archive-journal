@@ -26,6 +26,8 @@ export interface CommitmentPlacementTask {
   repeatWeekly: boolean
   sourceDefaultId?: string
   sortOrder: number
+  /** ISO timestamp — used so newer complete/uncomplete wins over stale cache. */
+  updatedAt?: string
 }
 
 /** A commitment slot placed onto a specific day in a week. */
