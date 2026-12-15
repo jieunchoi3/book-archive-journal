@@ -37,7 +37,17 @@ export interface WeekCommitmentPlacement {
   commitmentId: string
   dayKey: DayKey
   sortOrder: number
+  /** Whole-block complete — collapses the card and sinks it below open blocks. */
+  done: boolean
   tasks: CommitmentPlacementTask[]
+  /** ISO timestamp for last-write-wins on `done`. */
+  updatedAt?: string
+}
+
+/** True when the placement is marked done, or every subtask is done. */
+export function isPlacementComplete(placement: WeekCommitmentPlacement): boolean {
+  if (placement.done) return true
+  return placement.tasks.length > 0 && placement.tasks.every((t) => t.done)
 }
 
 export interface WeekCommitmentStore {

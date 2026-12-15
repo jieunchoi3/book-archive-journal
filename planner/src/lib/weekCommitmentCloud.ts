@@ -28,6 +28,8 @@ type PlacementRow = {
   commitment_id: string
   day_key: string
   sort_order: number
+  done?: boolean | null
+  updated_at?: string | null
 }
 
 type TaskRow = {
@@ -128,6 +130,8 @@ export async function fetchWeekCommitmentStore(userId: string): Promise<WeekComm
       commitmentId: row.commitment_id,
       dayKey: row.day_key as DayKey,
       sortOrder: row.sort_order ?? 0,
+      done: Boolean(row.done),
+      updatedAt: row.updated_at ?? undefined,
       tasks: tasksByPlacement.get(row.id) ?? [],
     }),
   )
@@ -162,10 +166,27 @@ export function mergeStores(
       const prev = taskMap.get(t.id)
       taskMap.set(t.id, prev ? mergePlacementTask(prev, t) : t)
     }
+    const aTs = parseTs(existing.updatedAt)
+    const bTs = parseTs(p.updatedAt)
+    let done = p.done
+    let updatedAt = p.updatedAt ?? existing.updatedAt
+    if (bTs > aTs) {
+      done = p.done
+      updatedAt = p.updatedAt
+    } else if (aTs > bTs) {
+      done = existing.done
+      updatedAt = existing.updatedAt
+    } else if (existing.done !== p.done) {
+      // Prefer completed when timestamps tie / missing.
+      done = true
+      updatedAt = p.updatedAt ?? existing.updatedAt
+    }
     placements.set(p.id, {
       ...existing,
       ...p,
       id: p.id,
+      done,
+      updatedAt,
       tasks: [...taskMap.values()].sort((a, b) => a.sortOrder - b.sortOrder),
     })
   }
@@ -191,6 +212,25 @@ export async function upsertWeekCommitmentTaskDone(
     repeat_weekly: task.repeatWeekly,
     source_default_id: task.sourceDefaultId ?? null,
     sort_order: task.sortOrder,
+    updated_at: updatedAt,
+  })
+  if (error) throw error
+}
+
+/** Fast path: placement-level done flag. */
+export async function upsertWeekCommitmentPlacementDone(
+  userId: string,
+  placement: WeekCommitmentPlacement,
+): Promise<void> {
+  const updatedAt = placement.updatedAt ?? new Date().toISOString()
+  const { error } = await supabase.from('week_commitment_placements').upsert({
+    id: placement.id,
+    user_id: userId,
+    week_start: placement.weekStart,
+    commitment_id: placement.commitmentId,
+    day_key: placement.dayKey,
+    sort_order: placement.sortOrder,
+    done: placement.done,
     updated_at: updatedAt,
   })
   if (error) throw error
@@ -241,7 +281,8 @@ export async function syncWeekCommitmentStore(
       commitment_id: p.commitmentId,
       day_key: p.dayKey,
       sort_order: p.sortOrder,
-      updated_at: new Date().toISOString(),
+      done: p.done,
+      updated_at: p.updatedAt ?? new Date().toISOString(),
     })
     if (error) {
       errors.push(`placement ${p.id}: ${error.message}`)

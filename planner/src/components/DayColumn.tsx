@@ -130,6 +130,7 @@ export function DayColumn({ day, weekStart, planner: _planner, items, onFocusDay
                 key={placement.id}
                 placement={placement}
                 commitment={commitment}
+                onToggleDone={() => commitments.togglePlacementDone(placement.id)}
                 onToggleTask={(taskId) =>
                   commitments.togglePlacementTask(placement.id, taskId)
                 }

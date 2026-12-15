@@ -145,6 +145,9 @@ export function DayFocusView({
                   <CommitmentPlacementCard
                     placement={placement}
                     commitment={commitment}
+                    onToggleDone={() =>
+                      weekCommitments.togglePlacementDone(placement.id)
+                    }
                     onToggleTask={(taskId) =>
                       weekCommitments.togglePlacementTask(placement.id, taskId)
                     }

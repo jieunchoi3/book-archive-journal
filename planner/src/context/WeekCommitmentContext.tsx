@@ -18,6 +18,7 @@ import type {
 } from '../types/weekCommitment'
 import {
   COMMITMENT_COLORS,
+  isPlacementComplete,
   remainingSlotsForCommitment,
 } from '../types/weekCommitment'
 import { generateId } from '../lib/weekUtils'
@@ -29,6 +30,7 @@ import {
   loadWeekCommitmentStoreMerged,
   mergeStores,
   syncWeekCommitmentStore,
+  upsertWeekCommitmentPlacementDone,
   upsertWeekCommitmentTaskDone,
 } from '../lib/weekCommitmentCloud'
 import { registerWeekCommitmentFlusher } from '../lib/weekCommitmentFlush'
@@ -57,10 +59,26 @@ export interface WeekCommitmentActions {
   movePlacement: (placementId: string, dayKey: DayKey) => void
   removePlacement: (placementId: string) => void
   addPlacementTask: (placementId: string, label: string) => void
+  togglePlacementDone: (placementId: string) => void
   togglePlacementTask: (placementId: string, taskId: string) => void
   deletePlacementTask: (placementId: string, taskId: string) => void
   renamePlacementTask: (placementId: string, taskId: string, label: string) => void
   flushSync: () => Promise<void>
+}
+
+function normalizePlacement(p: WeekCommitmentPlacement): WeekCommitmentPlacement {
+  return {
+    ...p,
+    done: Boolean(p.done),
+    tasks: p.tasks ?? [],
+  }
+}
+
+function normalizeStore(store: WeekCommitmentStore): WeekCommitmentStore {
+  return {
+    commitments: store.commitments,
+    placements: store.placements.map(normalizePlacement),
+  }
 }
 
 const WeekCommitmentContext = createContext<WeekCommitmentActions | null>(null)
@@ -89,7 +107,7 @@ export function WeekCommitmentProvider({
 }) {
   const [loading, setLoading] = useState(true)
   const [store, setStore] = useState<WeekCommitmentStore>(() =>
-    loadWeekCommitmentStoreLocal(userId),
+    normalizeStore(loadWeekCommitmentStoreLocal(userId)),
   )
   const storeRef = useRef(store)
   const weekStartRef = useRef(weekStart)
@@ -161,7 +179,7 @@ export function WeekCommitmentProvider({
         const merged = await loadWeekCommitmentStoreMerged(userId)
         if (cancelled) return
         // Keep any toggles the user made while cloud fetch was in flight.
-        const withLive = mergeStores(merged, storeRef.current)
+        const withLive = normalizeStore(mergeStores(merged, storeRef.current))
         storeRef.current = withLive
         saveWeekCommitmentStoreLocal(userId, withLive)
         setStore(withLive)
@@ -225,7 +243,12 @@ export function WeekCommitmentProvider({
     (dayKey: DayKey) =>
       store.placements
         .filter((p) => p.weekStart === weekStart && p.dayKey === dayKey)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
+        .sort((a, b) => {
+          const aDone = Number(isPlacementComplete(a))
+          const bDone = Number(isPlacementComplete(b))
+          if (aDone !== bDone) return aDone - bDone
+          return a.sortOrder - b.sortOrder
+        }),
     [store.placements, weekStart],
   )
 
@@ -321,6 +344,7 @@ export function WeekCommitmentProvider({
           commitmentId,
           dayKey,
           sortOrder: sameDay.length,
+          done: false,
           tasks: buildTasksFromDefaults(commitment.defaultTasks),
         }
         updateStore((prev) => ({
@@ -360,6 +384,7 @@ export function WeekCommitmentProvider({
       addPlacementTask: (placementId, label) => {
         const trimmed = label.trim()
         if (!trimmed) return
+        const now = new Date().toISOString()
         updateStore((prev) => ({
           ...prev,
           placements: prev.placements.map((p) => {
@@ -370,32 +395,73 @@ export function WeekCommitmentProvider({
               done: false,
               repeatWeekly: false,
               sortOrder: p.tasks.length,
+              updatedAt: now,
             }
-            return { ...p, tasks: [...p.tasks, task] }
+            return {
+              ...p,
+              done: false,
+              updatedAt: now,
+              tasks: [...p.tasks, task],
+            }
           }),
         }))
       },
+      togglePlacementDone: (placementId) => {
+        const now = new Date().toISOString()
+        const current = storeRef.current.placements.find((p) => p.id === placementId)
+        if (!current) return
+        const nextDone = !isPlacementComplete(current)
+        const saved: WeekCommitmentPlacement = {
+          ...current,
+          done: nextDone,
+          updatedAt: now,
+          tasks: nextDone
+            ? current.tasks.map((t) =>
+                t.done ? t : { ...t, done: true, updatedAt: now },
+              )
+            : current.tasks,
+        }
+        updateStore(
+          (prev) => ({
+            ...prev,
+            placements: prev.placements.map((p) => (p.id === placementId ? saved : p)),
+          }),
+          { immediate: true },
+        )
+        void upsertWeekCommitmentPlacementDone(userId, saved).catch((e) =>
+          console.warn('[weekCommitments] placement done upsert failed', e),
+        )
+        if (nextDone) {
+          for (const t of saved.tasks) {
+            void upsertWeekCommitmentTaskDone(userId, {
+              ...t,
+              placementId,
+            }).catch((e) => console.warn('[weekCommitments] task done upsert failed', e))
+          }
+        }
+      },
       togglePlacementTask: (placementId, taskId) => {
         const now = new Date().toISOString()
-        const current = storeRef.current.placements
-          .find((p) => p.id === placementId)
-          ?.tasks.find((t) => t.id === taskId)
-        if (!current) return
+        const placement = storeRef.current.placements.find((p) => p.id === placementId)
+        const current = placement?.tasks.find((t) => t.id === taskId)
+        if (!placement || !current) return
         const toggled: CommitmentPlacementTask = {
           ...current,
           done: !current.done,
           updatedAt: now,
         }
+        const nextTasks = placement.tasks.map((t) => (t.id === taskId ? toggled : t))
+        const allDone = nextTasks.length > 0 && nextTasks.every((t) => t.done)
+        const saved: WeekCommitmentPlacement = {
+          ...placement,
+          tasks: nextTasks,
+          done: allDone,
+          updatedAt: now,
+        }
         updateStore(
           (prev) => ({
             ...prev,
-            placements: prev.placements.map((p) => {
-              if (p.id !== placementId) return p
-              return {
-                ...p,
-                tasks: p.tasks.map((t) => (t.id === taskId ? toggled : t)),
-              }
-            }),
+            placements: prev.placements.map((p) => (p.id === placementId ? saved : p)),
           }),
           { immediate: true },
         )
@@ -403,6 +469,9 @@ export function WeekCommitmentProvider({
           ...toggled,
           placementId,
         }).catch((e) => console.warn('[weekCommitments] task done upsert failed', e))
+        void upsertWeekCommitmentPlacementDone(userId, saved).catch((e) =>
+          console.warn('[weekCommitments] placement done upsert failed', e),
+        )
       },
       deletePlacementTask: (placementId, taskId) => {
         updateStore((prev) => ({
