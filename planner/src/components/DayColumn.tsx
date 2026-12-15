@@ -141,6 +141,7 @@ export function DayColumn({ day, weekStart, planner: _planner, items, onFocusDay
                 onRenameTask={(taskId, label) =>
                   commitments.renamePlacementTask(placement.id, taskId, label)
                 }
+                onPostpone={() => commitments.postponePlacement(placement.id)}
                 onRemove={() => commitments.removePlacement(placement.id)}
               />
             )
