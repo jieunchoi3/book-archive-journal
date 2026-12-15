@@ -21,7 +21,11 @@ import {
   isPlacementComplete,
   remainingSlotsForCommitment,
 } from '../types/weekCommitment'
-import { generateId } from '../lib/weekUtils'
+import {
+  generateId,
+  orderedDayKeys,
+  shiftWeekStart,
+} from '../lib/weekUtils'
 import {
   loadWeekCommitmentStoreLocal,
   saveWeekCommitmentStoreLocal,
@@ -57,6 +61,8 @@ export interface WeekCommitmentActions {
   deleteCommitment: (id: string) => void
   placeCommitment: (commitmentId: string, dayKey: DayKey) => string | null
   movePlacement: (placementId: string, dayKey: DayKey) => void
+  /** Move a placed block one calendar day forward (wraps into next week). */
+  postponePlacement: (placementId: string) => void
   removePlacement: (placementId: string) => void
   addPlacementTask: (placementId: string, label: string) => void
   togglePlacementDone: (placementId: string) => void
@@ -374,6 +380,51 @@ export function WeekCommitmentProvider({
             ),
           }
         })
+      },
+      postponePlacement: (placementId) => {
+        updateStore(
+          (prev) => {
+            const target = prev.placements.find((p) => p.id === placementId)
+            if (!target) return prev
+            const order = orderedDayKeys()
+            const idx = order.indexOf(target.dayKey)
+            const nextDayKey =
+              idx >= 0 && idx < order.length - 1 ? order[idx + 1]! : order[0]!
+            const nextWeekStart =
+              idx >= 0 && idx < order.length - 1
+                ? target.weekStart
+                : shiftWeekStart(target.weekStart, 1)
+            if (
+              nextDayKey === target.dayKey &&
+              nextWeekStart === target.weekStart
+            ) {
+              return prev
+            }
+            const maxOrder = prev.placements
+              .filter(
+                (p) =>
+                  p.weekStart === nextWeekStart &&
+                  p.dayKey === nextDayKey &&
+                  p.id !== placementId,
+              )
+              .reduce((m, p) => Math.max(m, p.sortOrder), -1)
+            return {
+              ...prev,
+              placements: prev.placements.map((p) =>
+                p.id === placementId
+                  ? {
+                      ...p,
+                      weekStart: nextWeekStart,
+                      dayKey: nextDayKey,
+                      sortOrder: maxOrder + 1,
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : p,
+              ),
+            }
+          },
+          { immediate: true },
+        )
       },
       removePlacement: (placementId) => {
         updateStore((prev) => ({

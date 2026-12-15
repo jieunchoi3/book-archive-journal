@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
-import { GripVertical, Plus, Trash2 } from 'lucide-react'
+import { ArrowRight, GripVertical, Plus, Trash2 } from 'lucide-react'
 import type { WeekCommitment, WeekCommitmentPlacement } from '../types/weekCommitment'
 import { isPlacementComplete } from '../types/weekCommitment'
 import {
@@ -17,6 +17,7 @@ interface CommitmentPlacementCardProps {
   onAddTask: (label: string) => void
   onDeleteTask: (taskId: string) => void
   onRenameTask: (taskId: string, label: string) => void
+  onPostpone: () => void
   onRemove: () => void
 }
 
@@ -28,6 +29,7 @@ export function CommitmentPlacementCard({
   onAddTask,
   onDeleteTask,
   onRenameTask,
+  onPostpone,
   onRemove,
 }: CommitmentPlacementCardProps) {
   const [showAdd, setShowAdd] = useState(false)
@@ -136,6 +138,18 @@ export function CommitmentPlacementCard({
             </p>
           )}
         </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onPostpone()
+          }}
+          className="rounded p-1 text-muted opacity-0 transition-opacity hover:bg-white/80 hover:text-[#007AFF] group-hover/card:opacity-100"
+          aria-label="다음날로 미루기"
+          title="다음날로 미루기"
+        >
+          <ArrowRight size={13} strokeWidth={2.25} />
+        </button>
         <button
           type="button"
           onClick={onRemove}

@@ -160,6 +160,9 @@ export function DayFocusView({
                     onRenameTask={(taskId, label) =>
                       weekCommitments.renamePlacementTask(placement.id, taskId, label)
                     }
+                    onPostpone={() =>
+                      weekCommitments.postponePlacement(placement.id)
+                    }
                     onRemove={() => weekCommitments.removePlacement(placement.id)}
                   />
                 </div>
