@@ -113,6 +113,10 @@ function DiaryViewContent({
   const yearPages = Object.keys(monthPages.pages)
     .filter((k) => k.startsWith(`${year}-`))
     .sort()
+  const pageYears = [...new Set(Object.keys(monthPages.pages).map((k) => Number(k.slice(0, 4))))]
+    .concat(new Date().getFullYear())
+    .filter((y, i, all) => all.indexOf(y) === i)
+    .sort((a, b) => b - a)
   const { user } = useAuth()
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null)
@@ -566,6 +570,31 @@ function DiaryViewContent({
           </div>
         )}
 
+        {viewMode === 'grid' && pageYears.length > 1 && (
+          <div role="group" aria-label="Year" className="mb-3 flex w-fit gap-1 rounded-full bg-[#E8E8ED] p-1">
+            {pageYears.map((y) => (
+              <button
+                key={y}
+                type="button"
+                aria-pressed={y === year}
+                onClick={() => {
+                  const first = Object.keys(monthPages.pages)
+                    .filter((k) => k.startsWith(`${y}-`))
+                    .sort()[0]
+                  setShowDays(false)
+                  if (y === new Date().getFullYear()) setViewMonth(y, new Date().getMonth())
+                  else if (first) setViewMonth(y, Number(first.slice(5)) - 1)
+                }}
+                className={`min-h-9 rounded-full px-4 text-[14px] font-medium tabular-nums ${
+                  y === year ? 'bg-white text-[#1C1C1E] shadow-sm' : 'text-[#6E6E73]'
+                }`}
+              >
+                {y}
+              </button>
+            ))}
+          </div>
+        )}
+
         {viewMode === 'grid' && (
           <div className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
             {yearPages.map((k) => {
@@ -585,7 +614,7 @@ function DiaryViewContent({
                       : 'bg-white text-[#1C1C1E] ring-1 ring-hairline'
                   }`}
                 >
-                  {new Date(year, m, 1).toLocaleDateString('en-GB', { month: 'short' })} page
+                  {new Date(year, m, 1).toLocaleDateString('en-GB', { month: 'short' })}
                 </button>
               )
             })}
