@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookHeart,
   BookOpen,
@@ -47,6 +47,8 @@ import {
 import { formatMoney, spendHeatColor } from '../types/expense'
 import { DiaryDayEditor } from './DiaryDayEditor'
 import { DiaryFlipBook } from './DiaryFlipBook'
+import { DiaryMonthPage } from './DiaryMonthPage'
+import { monthPageKey, useDiaryMonthPages } from '../hooks/useDiaryMonthPages'
 import { DiaryTagSidebar } from './DiaryTagSidebar'
 import { DiaryTaggedEntriesList } from './DiaryTaggedEntriesList'
 import {
@@ -101,6 +103,15 @@ function DiaryViewContent({
   } = diary
   const [recoverMessage, setRecoverMessage] = useState<string | null>(null)
   const [coachOpen, setCoachOpen] = useState(false)
+  const monthPages = useDiaryMonthPages()
+  const pageInput = useRef<HTMLInputElement>(null)
+  /** Months with a page open on it; this switches one back to the day grid. */
+  const [showDays, setShowDays] = useState(false)
+  const pageKey = monthPageKey(year, month)
+  const pageSrc = monthPages.pages[pageKey]
+  const yearPages = Object.keys(monthPages.pages)
+    .filter((k) => k.startsWith(`${year}-`))
+    .sort()
   const { user } = useAuth()
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null)
@@ -554,7 +565,84 @@ function DiaryViewContent({
           </div>
         )}
 
-        {viewMode === 'flip' ? (
+        {viewMode === 'grid' && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
+            {yearPages.map((k) => {
+              const m = Number(k.slice(5)) - 1
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={m === month && !showDays}
+                  onClick={() => {
+                    setShowDays(false)
+                    setViewMonth(year, m)
+                  }}
+                  className={`min-h-9 rounded-full px-3.5 font-medium ${
+                    m === month && !showDays
+                      ? 'bg-[#1C1C1E] text-white'
+                      : 'bg-white text-[#1C1C1E] ring-1 ring-hairline'
+                  }`}
+                >
+                  {new Date(year, m, 1).toLocaleDateString('en-GB', { month: 'short' })} page
+                </button>
+              )
+            })}
+            <input
+              ref={pageInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              aria-label="Choose a photo page for this month"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file)
+                  void monthPages.upload(pageKey, file).then((ok) => {
+                    if (ok) setShowDays(false)
+                  })
+              }}
+            />
+            {pageSrc && (
+              <button
+                type="button"
+                onClick={() => setShowDays((v) => !v)}
+                className="min-h-9 px-2 font-medium text-[#007AFF]"
+              >
+                {showDays ? 'Show page' : 'Show days'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={monthPages.busy}
+              onClick={() => pageInput.current?.click()}
+              className="min-h-9 px-2 font-medium text-[#007AFF] disabled:opacity-50"
+            >
+              {monthPages.busy ? 'Saving…' : pageSrc ? 'Replace page' : 'Add a photo page'}
+            </button>
+            {pageSrc && !monthPages.busy && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Remove the photo page for ${formatMonthYear(year, month)}?`))
+                    void monthPages.remove(pageKey)
+                }}
+                className="min-h-9 px-2 text-muted hover:text-[#FF3B30]"
+              >
+                Remove page
+              </button>
+            )}
+            {monthPages.error && (
+              <p role="alert" className="w-full text-[#B42318]">
+                {monthPages.error}
+              </p>
+            )}
+          </div>
+        )}
+
+        {viewMode === 'grid' && pageSrc && !showDays ? (
+          <DiaryMonthPage src={pageSrc} label={formatMonthYear(year, month)} />
+        ) : viewMode === 'flip' ? (
           <DiaryFlipBook
             year={year}
             month={month}
