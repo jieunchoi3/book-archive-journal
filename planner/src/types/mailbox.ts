@@ -9,6 +9,8 @@ export interface MailboxPrompt {
   isActive: boolean
   envelopeColor: string
   createdAt: string
+  /** Topic heading in Yearly reflection; empty for the person's own questions. */
+  section?: string | null
 }
 
 export interface MailboxLetter {

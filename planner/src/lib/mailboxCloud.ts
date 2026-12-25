@@ -10,6 +10,7 @@ type PromptRow = {
   is_active: boolean
   envelope_color: string
   created_at: string
+  section?: string | null
 }
 
 type LetterRow = {
@@ -45,6 +46,7 @@ function rowToPrompt(row: PromptRow): MailboxPrompt {
     isActive: row.is_active,
     envelopeColor: row.envelope_color,
     createdAt: row.created_at,
+    section: row.section ?? null,
   }
 }
 
@@ -73,6 +75,8 @@ function promptToRow(p: MailboxPrompt) {
     is_active: p.isActive,
     envelope_color: p.envelopeColor,
     created_at: p.createdAt,
+    // Omitted when unknown, so a copy cached by an older build cannot clear it.
+    ...(p.section ? { section: p.section } : {}),
   }
 }
 

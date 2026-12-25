@@ -4,7 +4,7 @@ import type { MailboxActions } from '../hooks/useMailbox'
 import { daysBetween, todayKey } from '../types/compass'
 import { isYearly } from '../lib/mailboxSchedule'
 import { MailboxComposeSheet, type ComposeMode } from './MailboxComposeSheet'
-import { MailboxOverview, MailboxQuestionLog } from './MailboxOverview'
+import { MailboxOverview, MailboxQuestionLog, topicOf } from './MailboxOverview'
 import { MailboxLetterPage } from './MailboxLetterPage'
 import { MailboxQuestionPage } from './MailboxQuestionPage'
 import { ConfirmDialog, formatDate, primaryButton } from './mailboxUi'
@@ -32,6 +32,7 @@ export function MailboxView({
 }) {
   const [page, setPageState] = useState<Page>({ name: 'home' })
   const [tab, setTab] = useState<Tab>('yearly')
+  const [topic, setTopic] = useState<string | null>(null)
   const [view, setView] = useState(() => todayKey().slice(0, 4))
   const [compose, setCompose] = useState<ComposeMode | null>(null)
   const [deletingLetter, setDeletingLetter] = useState<string | null>(null)
@@ -44,6 +45,8 @@ export function MailboxView({
 
   const { dueLetters, waitingLetters } = mailbox
   const dueYearly = mailbox.duePrompts.filter(isYearly)
+  /** One by one follows the chosen topic. */
+  const toAnswer = dueYearly.filter((p) => topic === null || topicOf(p) === topic)
   const today = todayKey()
   const openedLetters = mailbox.letters
     .filter((l) => l.kind === 'scheduled_letter' && l.openedAt)
@@ -58,8 +61,9 @@ export function MailboxView({
   const hasLetters = dueLetters.length + waitingLetters.length + openedLetters.length > 0
 
   const begin = () => {
-    const [first, ...rest] = dueYearly.map((p) => p.id)
-    if (first) setPage({ name: 'question', id: first, queue: rest, total: dueYearly.length })
+    const queue = toAnswer.map((p) => p.id)
+    const [first, ...rest] = queue
+    if (first) setPage({ name: 'question', id: first, queue: rest, total: queue.length })
   }
 
   const lookBack = () => {
@@ -116,7 +120,7 @@ export function MailboxView({
                 Mailbox
               </h1>
               <div className="flex items-center gap-2">
-                {tab === 'yearly' && dueYearly.length > 1 && (
+                {tab === 'yearly' && toAnswer.length > 1 && (
                   <button
                     type="button"
                     onClick={begin}
@@ -187,6 +191,8 @@ export function MailboxView({
                 view={view}
                 onViewChange={setView}
                 onOpenBest={onOpenBest}
+                topic={topic}
+                onTopicChange={setTopic}
                 onOpen={(id) => setPage({ name: 'question', id })}
               />
             )}

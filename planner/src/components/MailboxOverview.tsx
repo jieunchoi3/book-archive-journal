@@ -16,24 +16,37 @@ interface Props {
   onViewChange: (view: string) => void
   onOpen: (promptId: string) => void
   onOpenBest: (year: number) => void
+  /** null = every topic */
+  topic: string | null
+  onTopicChange: (topic: string | null) => void
 }
 
-export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBest }: Props) {
+/** Heading for the questions she wrote herself. */
+export const OWN_TOPIC = 'My questions'
+export const topicOf = (p: MailboxPrompt) => p.section || OWN_TOPIC
+
+export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBest, topic, onTopicChange }: Props) {
   const today = todayKey()
   const thisYear = today.slice(0, 4)
-  const prompts = mailbox.prompts
+  const everyPrompt = mailbox.prompts
     .filter((p) => p.isActive && isYearly(p))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-  const ids = new Set(prompts.map((p) => p.id))
+  const topics = [...new Set(everyPrompt.map(topicOf))]
+  const active = topic !== null && topics.includes(topic) ? topic : null
+  const prompts = active ? everyPrompt.filter((p) => topicOf(p) === active) : everyPrompt
+  const isAnswered = (p: MailboxPrompt) =>
+    mailbox.answersForPrompt(p.id).some((a) => yearOf(a) === view)
+  const groups = topics
+    .filter((t) => !active || t === active)
+    .map((t) => ({ topic: t, items: prompts.filter((p) => topicOf(p) === t) }))
+  const ids = new Set(everyPrompt.map((p) => p.id))
   const years = [
     ...new Set([
       thisYear,
       ...mailbox.letters.filter((l) => l.promptId && ids.has(l.promptId)).map(yearOf),
     ]),
   ].sort((a, b) => b.localeCompare(a))
-  const answered = prompts.filter((p) =>
-    mailbox.answersForPrompt(p.id).some((a) => yearOf(a) === view),
-  ).length
+  const answered = prompts.filter(isAnswered).length
 
   return (
     <section className="mb-12" aria-label="Yearly reflection">
@@ -72,11 +85,41 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBes
         />
       )}
 
+      {topics.length > 1 && (
+        <div role="group" aria-label="Topic" className="mb-6 flex flex-wrap gap-2">
+          {[null, ...topics].map((t) => (
+            <button
+              key={t ?? 'all'}
+              type="button"
+              aria-pressed={active === t}
+              onClick={() => onTopicChange(t)}
+              className={`min-h-9 rounded-full px-4 text-[15px] transition-colors ${
+                active === t ? 'bg-[#1d1d1f] text-white' : 'bg-white text-[#1d1d1f]'
+              }`}
+            >
+              {t ?? 'All topics'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {groups.map((group) => (
+      <div key={group.topic} className="mb-9">
+      {topics.length > 1 && (
+        <div className="mb-3 flex items-baseline justify-between gap-4 px-1">
+          <h2 className="text-[20px] font-semibold tracking-[-0.015em]">{group.topic}</h2>
+          {view !== 'all' && (
+            <span className="shrink-0 text-[15px] tabular-nums text-[#6e6e73]">
+              {group.items.filter(isAnswered).length} of {group.items.length}
+            </span>
+          )}
+        </div>
+      )}
       {view === 'all' ? (
-        <AllYears mailbox={mailbox} prompts={prompts} years={years} onOpen={onOpen} />
+        <AllYears mailbox={mailbox} prompts={group.items} years={years} onOpen={onOpen} />
       ) : (
         <ol className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
-          {prompts.map((p, i) => {
+          {group.items.map((p, i) => {
             const answers = mailbox.answersForPrompt(p.id).filter((a) => yearOf(a) === view)
             const askAgain = view === thisYear && p.nextDueOn <= today
             return (
@@ -112,6 +155,8 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBes
           })}
         </ol>
       )}
+      </div>
+      ))}
     </section>
   )
 }
