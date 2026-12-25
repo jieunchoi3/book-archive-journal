@@ -108,7 +108,8 @@ function DiaryViewContent({
   /** Months with a page open on it; this switches one back to the day grid. */
   const [showDays, setShowDays] = useState(false)
   const pageKey = monthPageKey(year, month)
-  const pageSrc = monthPages.pages[pageKey]
+  const pages = monthPages.pages[pageKey] ?? []
+  const hasPage = pages.length > 0
   const yearPages = Object.keys(monthPages.pages)
     .filter((k) => k.startsWith(`${year}-`))
     .sort()
@@ -591,19 +592,20 @@ function DiaryViewContent({
             <input
               ref={pageInput}
               type="file"
+              multiple
               accept="image/jpeg,image/png,image/webp"
               aria-label="Choose a photo page for this month"
               className="hidden"
               onChange={(e) => {
-                const file = e.target.files?.[0]
+                const files = [...(e.target.files ?? [])]
                 e.target.value = ''
-                if (file)
-                  void monthPages.upload(pageKey, file).then((ok) => {
+                if (files.length)
+                  void monthPages.upload(pageKey, files).then((ok) => {
                     if (ok) setShowDays(false)
                   })
               }}
             />
-            {pageSrc && (
+            {hasPage && (
               <button
                 type="button"
                 onClick={() => setShowDays((v) => !v)}
@@ -618,20 +620,8 @@ function DiaryViewContent({
               onClick={() => pageInput.current?.click()}
               className="min-h-9 px-2 font-medium text-[#007AFF] disabled:opacity-50"
             >
-              {monthPages.busy ? 'Saving…' : pageSrc ? 'Replace page' : 'Add a photo page'}
+              {monthPages.busy ? 'Saving…' : hasPage ? 'Add another page' : 'Add a photo page'}
             </button>
-            {pageSrc && !monthPages.busy && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`Remove the photo page for ${formatMonthYear(year, month)}?`))
-                    void monthPages.remove(pageKey)
-                }}
-                className="min-h-9 px-2 text-muted hover:text-[#FF3B30]"
-              >
-                Remove page
-              </button>
-            )}
             {monthPages.error && (
               <p role="alert" className="w-full text-[#B42318]">
                 {monthPages.error}
@@ -640,8 +630,30 @@ function DiaryViewContent({
           </div>
         )}
 
-        {viewMode === 'grid' && pageSrc && !showDays ? (
-          <DiaryMonthPage src={pageSrc} label={formatMonthYear(year, month)} />
+        {viewMode === 'grid' && hasPage && !showDays ? (
+          <div className="flex flex-col gap-6">
+            {pages.map((p, i) => {
+              const label = `${formatMonthYear(year, month)}${pages.length > 1 ? `, page ${i + 1}` : ''}`
+              return (
+                <div key={p.name}>
+                  <DiaryMonthPage src={p.url} label={label} />
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      disabled={monthPages.busy}
+                      onClick={() => {
+                        if (window.confirm(`Remove this photo page (${label})?`))
+                          void monthPages.remove(p.name)
+                      }}
+                      className="min-h-11 px-3 text-[13px] text-muted hover:text-[#FF3B30]"
+                    >
+                      Remove page
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         ) : viewMode === 'flip' ? (
           <DiaryFlipBook
             year={year}
