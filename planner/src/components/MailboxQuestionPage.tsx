@@ -2,7 +2,15 @@ import { useState } from 'react'
 import type { MailboxActions } from '../hooks/useMailbox'
 import type { MailboxLetter, MailboxPrompt } from '../types/mailbox'
 import { todayKey } from '../types/compass'
-import { MAILBOX_CADENCES, cadenceLabel, questionToIcs } from '../lib/mailboxSchedule'
+import {
+  GENERAL_CADENCES,
+  NO_REPEAT_DAYS,
+  YEARLY_DAYS,
+  cadenceLabel,
+  dueForCadence,
+  isYearly,
+  questionToIcs,
+} from '../lib/mailboxSchedule'
 import { readDraft, writeDraft } from '../lib/mailboxDraft'
 import { BackButton, ConfirmDialog, MOODS, formatDate, primaryButton } from './mailboxUi'
 
@@ -118,7 +126,9 @@ export function MailboxQuestionPage({ mailbox, prompt, onBack, progress, onNext 
           )}
           {justSaved && (
             <p role="status" className="px-3 text-[15px] text-[#6e6e73]">
-              Saved. You’ll be asked again {formatDate(prompt.nextDueOn)}.
+              {prompt.cadenceDays === NO_REPEAT_DAYS
+                ? 'Saved.'
+                : `Saved. You’ll be asked again ${formatDate(prompt.nextDueOn)}.`}
             </p>
           )}
         </div>
@@ -255,7 +265,19 @@ function Settings({
   const supported = typeof Notification !== 'undefined'
   const [permission, setPermission] = useState(supported ? Notification.permission : 'denied')
   const row = 'flex min-h-[56px] items-center justify-between gap-4 px-5 text-[17px] sm:px-6'
-  const isPreset = MAILBOX_CADENCES.some((c) => c.days === prompt.cadenceDays)
+  const yearly = isYearly(prompt)
+  const repeats = prompt.cadenceDays !== NO_REPEAT_DAYS
+  const setCadence = (cadenceDays: number) => {
+    const thisYear = todayKey().slice(0, 4)
+    const answered = mailbox
+      .answersForPrompt(prompt.id)
+      .some((a) => a.writtenOn.startsWith(thisYear))
+    mailbox.updateQuestion(prompt.id, {
+      cadenceDays,
+      nextDueOn: dueForCadence(cadenceDays, answered),
+    })
+  }
+  const isPreset = GENERAL_CADENCES.some((c) => c.days === prompt.cadenceDays)
 
   const addToCalendar = () => {
     const url = URL.createObjectURL(
@@ -272,15 +294,25 @@ function Settings({
     <section className="mt-10" aria-label="Question settings">
       <div className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
         <label className={row}>
+          Section
+          <select
+            value={yearly ? 'yearly' : 'general'}
+            onChange={(e) => setCadence(e.target.value === 'yearly' ? YEARLY_DAYS : NO_REPEAT_DAYS)}
+            className="min-h-11 bg-transparent text-right text-[17px] text-[#6e6e73]"
+          >
+            <option value="general">General</option>
+            <option value="yearly">Yearly reflection</option>
+          </select>
+        </label>
+        {!yearly && (
+        <label className={row}>
           Repeat
           <select
             value={prompt.cadenceDays}
-            onChange={(e) =>
-              mailbox.updateQuestion(prompt.id, { cadenceDays: Number(e.target.value) })
-            }
+            onChange={(e) => setCadence(Number(e.target.value))}
             className="min-h-11 bg-transparent text-right text-[17px] text-[#6e6e73]"
           >
-            {MAILBOX_CADENCES.map((c) => (
+            {GENERAL_CADENCES.map((c) => (
               <option key={c.days} value={c.days}>
                 {c.label}
               </option>
@@ -290,6 +322,8 @@ function Settings({
             )}
           </select>
         </label>
+        )}
+        {repeats && (
         <label className={row}>
           Next asked
           <input
@@ -301,10 +335,13 @@ function Settings({
             className="min-h-11 bg-transparent text-[17px] text-[#6e6e73]"
           />
         </label>
+        )}
+        {repeats && (
         <button type="button" onClick={addToCalendar} className={`${row} w-full text-left`}>
           Remind me in Calendar
           <span className="text-[#0066cc]">Add</span>
         </button>
+        )}
         {supported && permission !== 'denied' && (
           <button
             type="button"

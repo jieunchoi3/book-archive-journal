@@ -8,7 +8,31 @@ export const MAILBOX_CADENCES = [
   { days: 30, months: 1, label: 'Every month' },
 ] as const
 
+/** Yearly reflection is the set asked every year; every other cadence is a general question. */
+export const YEARLY_DAYS = 365
+/** A logged question that never comes due. The columns are required, so "never" is a far date. */
+export const NO_REPEAT_DAYS = 36500
+export const NEVER_DUE = '9999-12-31'
+
+export const isYearly = (q: { cadenceDays: number }) => q.cadenceDays === YEARLY_DAYS
+
+export const GENERAL_CADENCES = [
+  { days: NO_REPEAT_DAYS, label: 'Doesn’t repeat' },
+  ...MAILBOX_CADENCES.filter((c) => c.days !== YEARLY_DAYS).map(({ days, label }) => ({
+    days,
+    label,
+  })),
+]
+
+/** First ask date when a question switches to a new cadence. */
+export function dueForCadence(cadenceDays: number, answeredThisYear: boolean): string {
+  if (cadenceDays === NO_REPEAT_DAYS) return NEVER_DUE
+  const today = todayKey()
+  return cadenceDays === YEARLY_DAYS && !answeredThisYear ? today : stepCadence(today, cadenceDays)
+}
+
 export function cadenceLabel(days: number): string {
+  if (days === NO_REPEAT_DAYS) return 'Doesn’t repeat'
   const preset = MAILBOX_CADENCES.find((c) => c.days === days)
   if (preset) return preset.label
   return days === 1 ? 'Every day' : `Every ${days} days`
@@ -35,6 +59,7 @@ export function nextDueAfterAnswer(
   answeredOn: string,
   today = todayKey(),
 ): string {
+  if (cadenceDays === NO_REPEAT_DAYS) return NEVER_DUE
   if (answeredOn < today && nextDueOn <= today) return nextDueOn // back-filled an older answer
   if (nextDueOn > today) {
     const early = daysBetween(today, nextDueOn) <= cadenceDays / 4

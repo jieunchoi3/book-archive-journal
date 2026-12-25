@@ -2,9 +2,9 @@ import { useState } from 'react'
 import type { MailboxActions } from '../hooks/useMailbox'
 import type { MailboxLetter, MailboxPrompt } from '../types/mailbox'
 import { todayKey } from '../types/compass'
-import { cadenceLabel } from '../lib/mailboxSchedule'
+import { NEVER_DUE, NO_REPEAT_DAYS, cadenceLabel, isYearly } from '../lib/mailboxSchedule'
 import { readDraft, writeDraft } from '../lib/mailboxDraft'
-import { MOODS } from './mailboxUi'
+import { MOODS, formatDate } from './mailboxUi'
 
 const yearOf = (l: MailboxLetter) => l.writtenOn.slice(0, 4)
 
@@ -19,10 +19,9 @@ interface Props {
 export function MailboxOverview({ mailbox, view, onViewChange, onOpen }: Props) {
   const today = todayKey()
   const thisYear = today.slice(0, 4)
-  // Yearly questions first, each group in the order they were added.
   const prompts = mailbox.prompts
-    .filter((p) => p.isActive)
-    .sort((a, b) => b.cadenceDays - a.cadenceDays || a.createdAt.localeCompare(b.createdAt))
+    .filter((p) => p.isActive && isYearly(p))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const ids = new Set(prompts.map((p) => p.id))
   const years = [
     ...new Set([
@@ -35,7 +34,7 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen }: Props) 
   ).length
 
   return (
-    <section className="mb-12" aria-label="Questions">
+    <section className="mb-12" aria-label="Yearly reflection">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div
           role="group"
@@ -107,6 +106,89 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen }: Props) 
   )
 }
 
+/** General questions: a running log, newest first, with every answer underneath. */
+export function MailboxQuestionLog({
+  mailbox,
+  onOpen,
+}: {
+  mailbox: MailboxActions
+  onOpen: (promptId: string) => void
+}) {
+  const [text, setText] = useState('')
+  const today = todayKey()
+  const prompts = mailbox.prompts
+    .filter((p) => p.isActive && !isYearly(p))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+
+  return (
+    <section className="mb-12" aria-label="Questions">
+      <form
+        className="mb-5 flex items-end gap-3 rounded-[22px] bg-white px-5 py-3 sm:px-7"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!text.trim()) return
+          mailbox.createQuestions([text], NO_REPEAT_DAYS, NEVER_DUE)
+          setText('')
+        }}
+      >
+        <textarea
+          rows={1}
+          aria-label="Log a question"
+          value={text}
+          placeholder="Log a question"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              e.currentTarget.form?.requestSubmit()
+            }
+          }}
+          className="block min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2 text-[17px] font-semibold leading-[1.6] outline-none [field-sizing:content] placeholder:font-normal placeholder:text-[#86868b]"
+        />
+        {text.trim() && (
+          <button
+            type="submit"
+            className="mb-1 min-h-9 shrink-0 rounded-full bg-[#1d1d1f] px-4 text-[15px] font-medium text-white transition active:scale-[0.97]"
+          >
+            Add
+          </button>
+        )}
+      </form>
+
+      {prompts.length === 0 ? (
+        <p className="px-5 text-[16px] text-[#6e6e73] sm:px-7">
+          Questions you add here stay out of your yearly reflection.
+        </p>
+      ) : (
+        <ul className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
+          {prompts.map((p) => {
+            const answers = mailbox.answersForPrompt(p.id)
+            const due = p.nextDueOn <= today
+            return (
+              <li key={p.id} className="px-5 py-4 sm:px-7 sm:py-5">
+                <Question prompt={p} onOpen={onOpen} />
+                {(answers.length === 0 || due) && (
+                  <AnswerField
+                    label={p.body}
+                    draftId={p.id}
+                    onSave={(body) => void mailbox.submitPromptAnswer(p.id, body)}
+                  />
+                )}
+                {answers.map((a) => (
+                  <div key={a.id} className="mt-2">
+                    <EditableAnswer answer={a} onSave={(body) => mailbox.editLetter(a.id, body)} />
+                    <p className="text-[14px] text-[#6e6e73]">{formatDate(a.writtenOn)}</p>
+                  </div>
+                ))}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 function Number({ n }: { n: number }) {
   return (
     <span className="w-6 shrink-0 pt-px text-[15px] leading-[1.6] tabular-nums text-[#6e6e73]">
@@ -123,7 +205,7 @@ function Question({ prompt, onOpen }: { prompt: MailboxPrompt; onOpen: (id: stri
       className="block text-left text-[17px] font-semibold leading-[1.45] hover:text-[#0066cc]"
     >
       {prompt.body}
-      {prompt.cadenceDays !== 365 && (
+      {!isYearly(prompt) && prompt.cadenceDays !== NO_REPEAT_DAYS && (
         <span className="ml-2 text-[14px] font-normal text-[#6e6e73]">
           {cadenceLabel(prompt.cadenceDays)}
         </span>

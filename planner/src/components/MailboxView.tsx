@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { ChevronRight, Lock, Mail, Plus } from 'lucide-react'
 import type { MailboxActions } from '../hooks/useMailbox'
 import { daysBetween, todayKey } from '../types/compass'
+import { isYearly } from '../lib/mailboxSchedule'
 import { MailboxComposeSheet, type ComposeMode } from './MailboxComposeSheet'
-import { MailboxOverview } from './MailboxOverview'
+import { MailboxOverview, MailboxQuestionLog } from './MailboxOverview'
 import { MailboxLetterPage } from './MailboxLetterPage'
 import { MailboxQuestionPage } from './MailboxQuestionPage'
 import { ConfirmDialog, formatDate, primaryButton } from './mailboxUi'
@@ -14,8 +15,17 @@ type Page =
   | { name: 'question'; id: string; queue?: string[]; total?: number }
   | { name: 'letter'; id: string }
 
+type Tab = 'yearly' | 'questions' | 'letters'
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'yearly', label: 'Yearly reflection' },
+  { id: 'questions', label: 'Questions' },
+  { id: 'letters', label: 'Letters' },
+]
+
 export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
   const [page, setPageState] = useState<Page>({ name: 'home' })
+  const [tab, setTab] = useState<Tab>('yearly')
   const [view, setView] = useState(() => todayKey().slice(0, 4))
   const [compose, setCompose] = useState<ComposeMode | null>(null)
   const [deletingLetter, setDeletingLetter] = useState<string | null>(null)
@@ -26,18 +36,24 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
   }
   const goHome = () => setPage({ name: 'home' })
 
-  const { duePrompts, waitingPrompts, dueLetters, waitingLetters } = mailbox
+  const { dueLetters, waitingLetters } = mailbox
+  const dueYearly = mailbox.duePrompts.filter(isYearly)
   const today = todayKey()
   const openedLetters = mailbox.letters
     .filter((l) => l.kind === 'scheduled_letter' && l.openedAt)
     .sort((a, b) => b.deliverOn.localeCompare(a.deliverOn))
   const hasAnswers = mailbox.letters.some((l) => l.kind === 'prompt_answer')
-  const hasQuestions = duePrompts.length + waitingPrompts.length > 0
+  const hasQuestions = mailbox.prompts.some((p) => p.isActive && isYearly(p))
+  const waiting: Record<Tab, number> = {
+    yearly: dueYearly.length,
+    questions: mailbox.duePrompts.length - dueYearly.length,
+    letters: dueLetters.length,
+  }
   const hasLetters = dueLetters.length + waitingLetters.length + openedLetters.length > 0
 
   const begin = () => {
-    const [first, ...rest] = duePrompts.map((p) => p.id)
-    if (first) setPage({ name: 'question', id: first, queue: rest, total: duePrompts.length })
+    const [first, ...rest] = dueYearly.map((p) => p.id)
+    if (first) setPage({ name: 'question', id: first, queue: rest, total: dueYearly.length })
   }
 
   const lookBack = () => {
@@ -55,7 +71,7 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
     <div className="mailbox-page min-h-screen px-5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] pt-6 sm:px-8 sm:pt-12">
       <div
         className={`mx-auto ${
-          page.name !== 'home' ? 'max-w-[680px]' : view === 'all' ? 'max-w-[1160px]' : 'max-w-[760px]'
+          page.name !== 'home' ? 'max-w-[680px]' : tab === 'yearly' && view === 'all' ? 'max-w-[1160px]' : 'max-w-[760px]'
         }`}
       >
         {mailbox.syncError && (
@@ -94,7 +110,7 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
                 Mailbox
               </h1>
               <div className="flex items-center gap-2">
-                {duePrompts.length > 1 && (
+                {tab === 'yearly' && dueYearly.length > 1 && (
                   <button
                     type="button"
                     onClick={begin}
@@ -105,7 +121,7 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
                 )}
               <button
                 type="button"
-                onClick={() => setCompose('question')}
+                onClick={() => setCompose(tab === 'letters' ? 'letter' : 'question')}
                 aria-label="New question or letter"
                 className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#1d1d1f] transition active:scale-95"
               >
@@ -114,7 +130,33 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
               </div>
             </header>
 
-            {!hasQuestions && !mailbox.loading && (
+            <nav
+              aria-label="Mailbox sections"
+              className="mb-7 flex gap-6 border-b border-[#d2d2d7] sm:gap-8"
+            >
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-current={tab === t.id ? 'page' : undefined}
+                  onClick={() => setTab(t.id)}
+                  className={`-mb-px flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 text-[16px] font-medium transition-colors sm:text-[17px] ${
+                    tab === t.id
+                      ? 'border-[#1d1d1f]'
+                      : 'border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
+                  }`}
+                >
+                  {t.label}
+                  {waiting[t.id] > 0 && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#007AFF]">
+                      <span className="sr-only">Something is waiting</span>
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+
+            {tab === 'yearly' && !hasQuestions && !mailbox.loading && (
               <section className="mb-10 rounded-[28px] bg-white px-6 py-10 sm:px-10 sm:py-12">
                 <h2 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.018em] sm:text-[32px]">
                   Same questions, every year.
@@ -133,7 +175,7 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
               </section>
             )}
 
-            {hasQuestions && (
+            {tab === 'yearly' && hasQuestions && (
               <MailboxOverview
                 mailbox={mailbox}
                 view={view}
@@ -142,7 +184,32 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
               />
             )}
 
-            {hasLetters && (
+            {tab === 'questions' && (
+              <MailboxQuestionLog
+                mailbox={mailbox}
+                onOpen={(id) => setPage({ name: 'question', id })}
+              />
+            )}
+
+            {tab === 'letters' && !hasLetters && (
+              <section className="mb-10 rounded-[28px] bg-white px-6 py-10 sm:px-10 sm:py-12">
+                <h2 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.018em]">
+                  Write to future you.
+                </h2>
+                <p className="mt-3 text-[17px] leading-relaxed text-[#6e6e73]">
+                  The letter stays sealed until the day you choose.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCompose('letter')}
+                  className={`mt-8 ${primaryButton}`}
+                >
+                  Write a letter
+                </button>
+              </section>
+            )}
+
+            {tab === 'letters' && hasLetters && (
               <Group
                 title="Letters"
                 action={
@@ -196,7 +263,7 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
               </Group>
             )}
 
-            {hasAnswers && (
+            {tab !== 'letters' && hasAnswers && (
               <div className="text-center">
                 <button
                   type="button"
@@ -217,12 +284,16 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
       {compose && (
         <MailboxComposeSheet
           initialMode={compose}
+          initialSection={tab === 'questions' ? 'general' : 'yearly'}
           existing={mailbox.prompts.map((p) => p.body)}
           onClose={() => setCompose(null)}
           onSendLetter={(body, deliverInDays) =>
             void mailbox.sendScheduledLetter({ body, deliverInDays })
           }
-          onCreateQuestions={mailbox.createQuestions}
+          onCreateQuestions={(bodies, days, askOn) => {
+            mailbox.createQuestions(bodies, days, askOn)
+            setTab(isYearly({ cadenceDays: days }) ? 'yearly' : 'questions')
+          }}
         />
       )}
       {deletingLetter && (

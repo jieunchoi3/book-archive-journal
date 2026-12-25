@@ -2,9 +2,16 @@ import { useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { YEARLY_QUESTION_SET } from '../data/yearlyQuestions'
 import { addDays, daysBetween, todayKey } from '../types/compass'
-import { MAILBOX_CADENCES, stepCadence } from '../lib/mailboxSchedule'
+import {
+  GENERAL_CADENCES,
+  NEVER_DUE,
+  NO_REPEAT_DAYS,
+  YEARLY_DAYS,
+  stepCadence,
+} from '../lib/mailboxSchedule'
 import { Sheet, primaryButton } from './mailboxUi'
 
+export type QuestionSection = 'general' | 'yearly'
 export type ComposeMode = 'question' | 'set' | 'letter'
 
 const TABS: { mode: ComposeMode; label: string }[] = [
@@ -15,6 +22,7 @@ const TABS: { mode: ComposeMode; label: string }[] = [
 
 interface Props {
   initialMode: ComposeMode
+  initialSection: QuestionSection
   existing: string[]
   onClose: () => void
   onSendLetter: (body: string, deliverInDays: number) => void
@@ -23,6 +31,7 @@ interface Props {
 
 export function MailboxComposeSheet({
   initialMode,
+  initialSection,
   existing,
   onClose,
   onSendLetter,
@@ -32,14 +41,21 @@ export function MailboxComposeSheet({
   const [mode, setMode] = useState<ComposeMode>(initialMode)
   const [question, setQuestion] = useState('')
   const [letter, setLetter] = useState('')
-  const [cadence, setCadence] = useState<number | 'custom'>(365)
+  const [section, setSection] = useState<QuestionSection>(initialSection)
+  const [cadence, setCadence] = useState<number | 'custom'>(NO_REPEAT_DAYS)
   const [customDays, setCustomDays] = useState('45')
   const [askOn, setAskOn] = useState(today)
   const [openOn, setOpenOn] = useState(() => stepCadence(today, 365))
   const [lang, setLang] = useState<'en' | 'ko'>('en')
   const [picked, setPicked] = useState<Set<string>>(new Set())
 
-  const cadenceDays = cadence === 'custom' ? Math.floor(Number(customDays)) : cadence
+  const cadenceDays =
+    section === 'yearly'
+      ? YEARLY_DAYS
+      : cadence === 'custom'
+        ? Math.floor(Number(customDays))
+        : cadence
+  const repeats = cadenceDays !== NO_REPEAT_DAYS
   const has = (q: { en: string; ko: string }) => existing.includes(q.en) || existing.includes(q.ko)
   const chosen = YEARLY_QUESTION_SET.flatMap((g) => g.questions).filter((q) => picked.has(q.en))
 
@@ -48,7 +64,7 @@ export function MailboxComposeSheet({
       ? letter.trim() !== '' && openOn > today
       : mode === 'set'
         ? chosen.length > 0
-        : question.trim() !== '' && cadenceDays >= 1 && askOn !== ''
+        : question.trim() !== '' && cadenceDays >= 1 && (!repeats || askOn !== '')
 
   const submit = () => {
     if (!ready) return
@@ -59,7 +75,7 @@ export function MailboxComposeSheet({
         365,
         today,
       )
-    else onCreateQuestions([question], cadenceDays, askOn)
+    else onCreateQuestions([question], cadenceDays, repeats ? askOn : NEVER_DUE)
     onClose()
   }
 
@@ -113,7 +129,31 @@ export function MailboxComposeSheet({
                 placeholder="What do you want to ask yourself?"
                 className="mt-4 block min-h-[130px] w-full resize-none text-[26px] font-semibold leading-[1.25] tracking-[-0.018em] outline-none [field-sizing:content] placeholder:text-[#86868b]"
               />
-              <div className="mt-4 divide-y divide-[#e8e8ed] border-t border-[#e8e8ed]">
+              <div className="mt-4 grid grid-cols-2 gap-3" role="group" aria-label="Where it goes">
+                {(
+                  [
+                    ['general', 'General', 'Just to log or think about'],
+                    ['yearly', 'Yearly reflection', 'Asked again every year'],
+                  ] as const
+                ).map(([id, label, hint]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={section === id}
+                    onClick={() => setSection(id)}
+                    className={`rounded-2xl px-4 py-3 text-left ring-inset transition ${
+                      section === id ? 'ring-2 ring-[#1d1d1f]' : 'ring-1 ring-[#d2d2d7]'
+                    }`}
+                  >
+                    <span className="block text-[16px] font-semibold">{label}</span>
+                    <span className="mt-0.5 block text-[14px] leading-snug text-[#6e6e73]">
+                      {hint}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-4 divide-y divide-[#e8e8ed]">
+                {section === 'general' && (
                 <label className={row}>
                   Repeat
                   <select
@@ -123,7 +163,7 @@ export function MailboxComposeSheet({
                     }
                     className={field}
                   >
-                    {MAILBOX_CADENCES.map((c) => (
+                    {GENERAL_CADENCES.map((c) => (
                       <option key={c.days} value={c.days}>
                         {c.label}
                       </option>
@@ -131,7 +171,8 @@ export function MailboxComposeSheet({
                     <option value="custom">Custom</option>
                   </select>
                 </label>
-                {cadence === 'custom' && (
+                )}
+                {section === 'general' && cadence === 'custom' && (
                   <label className={row}>
                     Days between
                     <input
@@ -145,6 +186,7 @@ export function MailboxComposeSheet({
                     />
                   </label>
                 )}
+                {repeats && (
                 <label className={row}>
                   First asked
                   <input
@@ -155,6 +197,7 @@ export function MailboxComposeSheet({
                     className={field}
                   />
                 </label>
+                )}
               </div>
             </>
           )}
