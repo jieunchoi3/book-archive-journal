@@ -11,6 +11,7 @@ import {
   saveMailboxLocal,
 } from '../lib/mailboxStorage'
 import { addDays, todayKey } from '../types/compass'
+import { nextDueAfterAnswer } from '../lib/mailboxSchedule'
 import { generateId } from '../lib/weekUtils'
 import { useAuth } from './useAuth'
 
@@ -32,14 +33,19 @@ export interface MailboxActions {
     deliverInDays: number
     envelopeColor?: string
   }) => Promise<void>
-  createRepeatingQuestion: (input: {
-    body: string
-    cadenceDays: number
-    firstAnswer: string
-    feeling?: number | null
-    envelopeColor?: string
-  }) => Promise<void>
-  submitPromptAnswer: (promptId: string, body: string, feeling?: number | null) => Promise<void>
+  /** Adds questions without an answer; they open on firstAskOn. */
+  createQuestions: (bodies: string[], cadenceDays: number, firstAskOn: string) => void
+  updateQuestion: (
+    promptId: string,
+    patch: Partial<Pick<MailboxPrompt, 'body' | 'cadenceDays' | 'nextDueOn'>>,
+  ) => void
+  submitPromptAnswer: (
+    promptId: string,
+    body: string,
+    feeling?: number | null,
+    writtenOn?: string,
+  ) => Promise<void>
+  editLetter: (letterId: string, body: string) => void
   openScheduledLetter: (letterId: string) => Promise<void>
   deactivatePrompt: (promptId: string) => Promise<void>
   deletePrompt: (promptId: string) => Promise<void>
@@ -118,7 +124,10 @@ export function useMailbox(): MailboxActions {
     () =>
       store.prompts
         .filter((p) => p.isActive && p.nextDueOn <= today)
-        .sort((a, b) => a.nextDueOn.localeCompare(b.nextDueOn)),
+        .sort(
+          (a, b) =>
+            a.nextDueOn.localeCompare(b.nextDueOn) || a.createdAt.localeCompare(b.createdAt),
+        ),
     [store.prompts, today],
   )
 
@@ -145,7 +154,10 @@ export function useMailbox(): MailboxActions {
     () =>
       store.prompts
         .filter((p) => p.isActive && p.nextDueOn > today)
-        .sort((a, b) => a.nextDueOn.localeCompare(b.nextDueOn)),
+        .sort(
+          (a, b) =>
+            a.nextDueOn.localeCompare(b.nextDueOn) || a.createdAt.localeCompare(b.createdAt),
+        ),
     [store.prompts, today],
   )
 
@@ -168,7 +180,10 @@ export function useMailbox(): MailboxActions {
     (promptId: string) =>
       store.letters
         .filter((l) => l.kind === 'prompt_answer' && l.promptId === promptId)
-        .sort((a, b) => b.writtenOn.localeCompare(a.writtenOn)),
+        .sort(
+          (a, b) =>
+            b.writtenOn.localeCompare(a.writtenOn) || b.createdAt.localeCompare(a.createdAt),
+        ),
     [store.letters],
   )
 
@@ -198,64 +213,63 @@ export function useMailbox(): MailboxActions {
     [applyStore, userId],
   )
 
-  const createRepeatingQuestion = useCallback(
-    async (input: {
-      body: string
-      cadenceDays: number
-      firstAnswer: string
-      feeling?: number | null
-      envelopeColor?: string
-    }) => {
-      const question = input.body.trim()
-      const answer = input.firstAnswer.trim()
-      if (!question || !answer) return
-      const now = new Date().toISOString()
-      const writtenOn = todayKey()
-      const promptId = generateId()
-      const letterId = generateId()
-      const cadence = Math.max(1, input.cadenceDays)
-      const prompt: MailboxPrompt = {
-        id: promptId,
+  const createQuestions = useCallback(
+    (bodies: string[], cadenceDays: number, firstAskOn: string) => {
+      const base = Date.now()
+      const prompts = bodies
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .map(
+          (body, i): MailboxPrompt => ({
+            id: generateId(),
+            userId,
+            body,
+            cadenceDays: Math.max(1, cadenceDays),
+            nextDueOn: firstAskOn,
+            isActive: true,
+            envelopeColor: MAILBOX_ENVELOPE_COLORS[0],
+            // 1ms apart keeps the set in its written order
+            createdAt: new Date(base + i).toISOString(),
+          }),
+        )
+      if (!prompts.length) return
+      markMailboxPendingUpload(
         userId,
-        body: question,
-        cadenceDays: cadence,
-        nextDueOn: addDays(writtenOn, cadence),
-        isActive: true,
-        envelopeColor: input.envelopeColor ?? MAILBOX_ENVELOPE_COLORS[0],
-        createdAt: now,
-      }
-      const letter: MailboxLetter = {
-        id: letterId,
-        userId,
-        kind: 'prompt_answer',
-        promptId,
-        body: answer,
-        writtenOn,
-        deliverOn: writtenOn,
-        openedAt: now,
-        feeling: input.feeling ?? null,
-        createdAt: now,
-      }
-      markMailboxPendingUpload(userId, [promptId, letterId])
+        prompts.map((p) => p.id),
+      )
       applyStore({
-        prompts: [...storeRef.current.prompts, prompt],
-        letters: [...storeRef.current.letters, letter],
+        ...storeRef.current,
+        prompts: [...storeRef.current.prompts, ...prompts],
+      })
+    },
+    [applyStore, userId],
+  )
+
+  const updateQuestion = useCallback(
+    (
+      promptId: string,
+      patch: Partial<Pick<MailboxPrompt, 'body' | 'cadenceDays' | 'nextDueOn'>>,
+    ) => {
+      markMailboxPendingUpload(userId, [promptId])
+      applyStore({
+        ...storeRef.current,
+        prompts: storeRef.current.prompts.map((p) =>
+          p.id === promptId ? { ...p, ...patch } : p,
+        ),
       })
     },
     [applyStore, userId],
   )
 
   const submitPromptAnswer = useCallback(
-    async (promptId: string, body: string, feeling?: number | null) => {
+    async (promptId: string, body: string, feeling?: number | null, writtenOn = todayKey()) => {
       const trimmed = body.trim()
       if (!trimmed) return
       const prompt = storeRef.current.prompts.find((p) => p.id === promptId)
       if (!prompt) return
       const now = new Date().toISOString()
-      const writtenOn = todayKey()
-      const letterId = generateId()
       const letter: MailboxLetter = {
-        id: letterId,
+        id: generateId(),
         userId,
         kind: 'prompt_answer',
         promptId,
@@ -266,14 +280,28 @@ export function useMailbox(): MailboxActions {
         feeling: feeling ?? null,
         createdAt: now,
       }
-      markMailboxPendingUpload(userId, [letterId])
-      const nextPrompt: MailboxPrompt = {
-        ...prompt,
-        nextDueOn: addDays(writtenOn, prompt.cadenceDays),
-      }
+      markMailboxPendingUpload(userId, [letter.id, promptId])
+      const nextDueOn = nextDueAfterAnswer(prompt.nextDueOn, prompt.cadenceDays, writtenOn)
       applyStore({
-        prompts: storeRef.current.prompts.map((p) => (p.id === promptId ? nextPrompt : p)),
+        prompts: storeRef.current.prompts.map((p) =>
+          p.id === promptId ? { ...p, nextDueOn } : p,
+        ),
         letters: [...storeRef.current.letters, letter],
+      })
+    },
+    [applyStore, userId],
+  )
+
+  const editLetter = useCallback(
+    (letterId: string, body: string) => {
+      const trimmed = body.trim()
+      if (!trimmed) return
+      markMailboxPendingUpload(userId, [letterId])
+      applyStore({
+        ...storeRef.current,
+        letters: storeRef.current.letters.map((l) =>
+          l.id === letterId ? { ...l, body: trimmed } : l,
+        ),
       })
     },
     [applyStore, userId],
@@ -285,6 +313,7 @@ export function useMailbox(): MailboxActions {
       if (!letter || letter.openedAt) return
       if (letter.deliverOn > todayKey()) return
       const openedAt = new Date().toISOString()
+      markMailboxPendingUpload(userId, [letterId])
       applyStore({
         ...storeRef.current,
         letters: storeRef.current.letters.map((l) =>
@@ -292,11 +321,12 @@ export function useMailbox(): MailboxActions {
         ),
       })
     },
-    [applyStore],
+    [applyStore, userId],
   )
 
   const deactivatePrompt = useCallback(
     async (promptId: string) => {
+      markMailboxPendingUpload(userId, [promptId])
       applyStore({
         ...storeRef.current,
         prompts: storeRef.current.prompts.map((p) =>
@@ -304,7 +334,7 @@ export function useMailbox(): MailboxActions {
         ),
       })
     },
-    [applyStore],
+    [applyStore, userId],
   )
 
   const deletePrompt = useCallback(
@@ -361,7 +391,9 @@ export function useMailbox(): MailboxActions {
     answersForPrompt,
     refresh,
     sendScheduledLetter,
-    createRepeatingQuestion,
+    createQuestions,
+    updateQuestion,
+    editLetter,
     submitPromptAnswer,
     openScheduledLetter,
     deactivatePrompt,

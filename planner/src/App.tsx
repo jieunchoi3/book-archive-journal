@@ -19,6 +19,7 @@ import { TasteStickerView } from './components/TasteStickerView'
 import { CompassView } from './components/CompassView'
 import { MailboxView } from './components/MailboxView'
 import { useMailbox } from './hooks/useMailbox'
+import { useMailboxNotifications } from './hooks/useMailboxNotifications'
 import { BottomNav, type AppView } from './components/BottomNav'
 import type { CompassRoute } from './types/compass'
 import { DAY_KEYS, type DayKey } from './types/planner'
@@ -51,6 +52,7 @@ function AppContent() {
   const linkedApps = useLinkedApps()
   const compass = useCompass()
   const mailbox = useMailbox()
+  useMailboxNotifications(mailbox)
 
   const openCompassAsk = (questionId?: string) => {
     setCompassRoute(

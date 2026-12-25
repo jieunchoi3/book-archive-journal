@@ -76,6 +76,32 @@ function ensurePendingForLegacyLocalOnly(
   return pending
 }
 
+/** Upload only rows changed here, so a stale tab cannot overwrite or revive rows from another device. */
+function onlyPending(userId: string, store: MailboxStore): MailboxStore {
+  const pending = loadPendingUploadIds(userId)
+  return {
+    prompts: store.prompts.filter((p) => pending.has(p.id)),
+    letters: store.letters.filter((l) => pending.has(l.id)),
+  }
+}
+
+async function pushPending(userId: string, store: MailboxStore): Promise<void> {
+  const changed = onlyPending(userId, store)
+  if (!changed.prompts.length && !changed.letters.length) return
+  await syncMailboxToCloud(changed)
+  // A row edited again during the upload stays pending for its own push.
+  const now = loadMailboxLocal(userId)
+  const same = <T extends { id: string }>(rows: T[], latest: T[]) =>
+    rows.filter((r) => {
+      const l = latest.find((x) => x.id === r.id)
+      return !l || JSON.stringify(l) === JSON.stringify(r)
+    })
+  markMailboxSynced(userId, {
+    prompts: same(changed.prompts, now.prompts),
+    letters: same(changed.letters, now.letters),
+  })
+}
+
 export function loadMailboxLocal(userId: string): MailboxStore {
   try {
     const raw = localStorage.getItem(storageKey(userId))
@@ -110,12 +136,8 @@ export function mergeMailboxStores(
       if (pendingUploadIds.has(p.id)) promptMap.set(p.id, p)
       continue
     }
-    promptMap.set(p.id, {
-      ...cloudP,
-      nextDueOn: p.nextDueOn > cloudP.nextDueOn ? p.nextDueOn : cloudP.nextDueOn,
-      isActive: cloudP.isActive && p.isActive,
-      body: cloudP.body.length >= p.body.length ? cloudP.body : p.body,
-    })
+    // An edit still waiting to upload wins; otherwise the cloud copy is current.
+    if (pendingUploadIds.has(p.id)) promptMap.set(p.id, p)
   }
 
   const letterMap = new Map(cloud.letters.map((l) => [l.id, l]))
@@ -131,7 +153,8 @@ export function mergeMailboxStores(
           ? cloudL.openedAt
           : l.openedAt
         : cloudL.openedAt ?? l.openedAt
-    letterMap.set(l.id, { ...cloudL, openedAt, feeling: l.feeling ?? cloudL.feeling })
+    const base = pendingUploadIds.has(l.id) ? l : cloudL
+    letterMap.set(l.id, { ...base, openedAt, feeling: l.feeling ?? cloudL.feeling })
   }
 
   return {
@@ -150,8 +173,7 @@ export async function loadMailbox(userId: string): Promise<MailboxStore> {
     const merged = mergeMailboxStores(cloud, local, pending)
     saveMailboxLocal(userId, merged)
     try {
-      await syncMailboxToCloud(merged)
-      markMailboxSynced(userId, merged)
+      await pushPending(userId, merged)
     } catch (syncErr) {
       console.warn('[mailbox] push to cloud failed', syncErr)
       throw syncErr
@@ -167,8 +189,7 @@ export async function loadMailbox(userId: string): Promise<MailboxStore> {
 export async function persistMailbox(userId: string, store: MailboxStore): Promise<void> {
   saveMailboxLocal(userId, store)
   if (!isSupabaseConfigured) return
-  await syncMailboxToCloud(store)
-  markMailboxSynced(userId, store)
+  await pushPending(userId, store)
 }
 
 export async function deleteMailboxPrompt(userId: string, promptId: string): Promise<void> {

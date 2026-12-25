@@ -70,24 +70,33 @@ body {
 }
 
 .mailbox-page {
-  background-color: #fbf8f2;
+  background-color: #f5f5f7;
+  color: #1d1d1f;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
-.mailbox-serif {
-  font-family: "Abril Fatface", "Noto Serif KR", Georgia, serif;
-  font-weight: 400;
+.mailbox-page button:focus-visible,
+.mailbox-page input:focus-visible {
+  outline: 2px solid #007aff;
+  outline-offset: 2px;
 }
 
-.mailbox-empty-pin {
-  background: linear-gradient(145deg, #fffdf9 0%, #f5ebe0 100%);
+.mailbox-enter {
+  animation: mailbox-enter 0.32s cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
-.mailbox-pin {
-  background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(251, 248, 242, 0.98) 100%
-  );
+@keyframes mailbox-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mailbox-enter {
+    animation: none;
+  }
 }
 
 @keyframes diary-flip-next {

@@ -1,267 +1,239 @@
 import { useState } from 'react'
-import { Clock3, Feather, Heart, PenLine, Sparkles } from 'lucide-react'
+import { ChevronRight, Lock, Mail, Plus } from 'lucide-react'
 import type { MailboxActions } from '../hooks/useMailbox'
-import type { MailboxLetter, MailboxPrompt } from '../types/mailbox'
 import { daysBetween, todayKey } from '../types/compass'
-import { parseDateKey } from '../lib/weekUtils'
-import { MailboxComposeSheet } from './MailboxComposeSheet'
-import { MailboxLetterModal } from './MailboxLetterModal'
-import { MailboxThreadHistory } from './MailboxThreadHistory'
+import { MailboxComposeSheet, type ComposeMode } from './MailboxComposeSheet'
+import { MailboxOverview } from './MailboxOverview'
+import { MailboxLetterPage } from './MailboxLetterPage'
+import { MailboxQuestionPage } from './MailboxQuestionPage'
+import { ConfirmDialog, formatDate, primaryButton } from './mailboxUi'
 
-interface MailboxViewProps {
-  mailbox: MailboxActions
-}
+type Page =
+  | { name: 'home' }
+  /** queue: questions still to go when answering several in a row */
+  | { name: 'question'; id: string; queue?: string[]; total?: number }
+  | { name: 'letter'; id: string }
 
-type ModalState =
-  | { type: 'none' }
-  | { type: 'letter'; letter: MailboxLetter }
-  | { type: 'prompt'; prompt: MailboxPrompt }
-  | { type: 'read_answer'; letter: MailboxLetter }
-  | { type: 'history'; prompt: MailboxPrompt }
+export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
+  const [page, setPageState] = useState<Page>({ name: 'home' })
+  const [view, setView] = useState(() => todayKey().slice(0, 4))
+  const [compose, setCompose] = useState<ComposeMode | null>(null)
+  const [deletingLetter, setDeletingLetter] = useState<string | null>(null)
 
-export function MailboxView({ mailbox }: MailboxViewProps) {
-  const [composeOpen, setComposeOpen] = useState(false)
-  const [modal, setModal] = useState<ModalState>({ type: 'none' })
+  const setPage = (next: Page) => {
+    setPageState(next)
+    window.scrollTo(0, 0)
+  }
+  const goHome = () => setPage({ name: 'home' })
 
+  const { duePrompts, waitingPrompts, dueLetters, waitingLetters } = mailbox
   const today = todayKey()
+  const openedLetters = mailbox.letters
+    .filter((l) => l.kind === 'scheduled_letter' && l.openedAt)
+    .sort((a, b) => b.deliverOn.localeCompare(a.deliverOn))
+  const hasAnswers = mailbox.letters.some((l) => l.kind === 'prompt_answer')
+  const hasQuestions = duePrompts.length + waitingPrompts.length > 0
+  const hasLetters = dueLetters.length + waitingLetters.length + openedLetters.length > 0
 
-  const handleSurprise = () => {
-    const letter = mailbox.randomSurpriseLetter()
-    if (letter) setModal({ type: 'read_answer', letter })
+  const begin = () => {
+    const [first, ...rest] = duePrompts.map((p) => p.id)
+    if (first) setPage({ name: 'question', id: first, queue: rest, total: duePrompts.length })
   }
 
-  const hasNew = mailbox.dueLetters.length > 0 || mailbox.duePrompts.length > 0
-  const hasWaiting = mailbox.waitingLetters.length > 0 || mailbox.waitingPrompts.length > 0
+  const lookBack = () => {
+    const letter = mailbox.randomSurpriseLetter()
+    if (!letter) return
+    if (letter.promptId) setPage({ name: 'question', id: letter.promptId })
+    else setPage({ name: 'letter', id: letter.id })
+  }
+
+  const prompt =
+    page.name === 'question' ? mailbox.prompts.find((p) => p.id === page.id) : undefined
+  const letter = page.name === 'letter' ? mailbox.letters.find((l) => l.id === page.id) : undefined
 
   return (
-    <div className="mailbox-page relative min-h-screen overflow-x-hidden px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-5 sm:px-6 sm:pb-24 sm:pt-8">
+    <div className="mailbox-page min-h-screen px-5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] pt-6 sm:px-8 sm:pt-12">
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.55]"
-        aria-hidden
-        style={{
-          backgroundImage: `
-            radial-gradient(ellipse 80% 50% at 20% -10%, rgba(245, 198, 214, 0.35), transparent 55%),
-            radial-gradient(ellipse 70% 45% at 90% 10%, rgba(201, 228, 222, 0.4), transparent 50%),
-            radial-gradient(ellipse 60% 40% at 50% 100%, rgba(232, 213, 196, 0.45), transparent 55%)
-          `,
-        }}
-      />
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.18]"
-        style={{
-          backgroundImage: 'radial-gradient(circle, #8b6914 0.6px, transparent 0.6px)',
-          backgroundSize: '22px 22px',
-        }}
-        aria-hidden
-      />
-
-      <div className="relative mx-auto max-w-2xl">
-        <header className="mb-8">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="mailbox-serif mb-1 text-[13px] tracking-[0.2em] text-[#A67C52] uppercase">
-                Future self
-              </p>
-              <h1 className="mailbox-serif text-[clamp(1.75rem,5vw,2.25rem)] leading-tight text-[#3D3429]">
-                Mailbox
-              </h1>
-              <p className="mt-2 max-w-[16rem] text-[14px] leading-relaxed text-[#6B5E52]">
-                편지와 질문을 모아두는 작은 서랍 — 나중의 너에게 전해줄 말들
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setComposeOpen(true)}
-              className="group inline-flex shrink-0 items-center gap-2 rounded-full bg-[#3D3429] px-4 py-2.5 text-[13px] font-medium text-[#FBF8F2] shadow-[0_8px_24px_rgba(61,52,41,0.22)] transition hover:bg-[#524839] hover:shadow-[0_12px_28px_rgba(61,52,41,0.28)]"
-            >
-              <PenLine size={15} className="transition group-hover:-rotate-12" />
-              Write
-            </button>
-          </div>
-
-          <div className="mt-8 flex flex-col items-center">
-            <div className="relative">
-              <div className="mailbox-hero-envelope flex h-[5.5rem] w-[7.5rem] flex-col items-center justify-end rounded-b-2xl rounded-t-lg bg-gradient-to-b from-[#E8C9A8] via-[#D4A574] to-[#B8895A] pb-3 shadow-[0_18px_40px_rgba(139,105,20,0.25)]">
-                <div className="absolute -top-2 left-1/2 h-4 w-[4.5rem] -translate-x-1/2 rounded-sm bg-[#8B6914]/75 shadow-sm" />
-                <Heart
-                  size={18}
-                  className="text-[#FFF8F0]/90 drop-shadow-sm"
-                  fill="currentColor"
-                  strokeWidth={1.5}
-                />
-              </div>
-              {mailbox.unreadCount > 0 && (
-                <span className="absolute -right-3 -top-2 flex h-7 min-w-7 items-center justify-center rounded-full bg-[#C45C5C] px-2 text-[11px] font-bold text-white shadow-md ring-2 ring-[#FBF8F2]">
-                  {mailbox.unreadCount > 9 ? '9+' : mailbox.unreadCount}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleSurprise}
-              className="mt-5 inline-flex items-center gap-2 rounded-full border border-[#E8D5C4]/90 bg-white/75 px-4 py-2 text-[12px] font-medium text-[#6B5E52] shadow-[0_4px_20px_rgba(0,0,0,0.04)] backdrop-blur-sm transition hover:border-[#D4A574] hover:bg-white hover:text-[#3D3429]"
-            >
-              <Sparkles size={14} className="text-[#C9A227]" />
-              Surprise me — pick a memory
-            </button>
-          </div>
-        </header>
-
+        className={`mx-auto ${
+          page.name !== 'home' ? 'max-w-[680px]' : view === 'all' ? 'max-w-[1160px]' : 'max-w-[760px]'
+        }`}
+      >
         {mailbox.syncError && (
-          <p className="mb-4 rounded-2xl bg-[#FF3B30]/8 px-4 py-2.5 text-[12px] text-[#B42318] ring-1 ring-[#FF3B30]/15">
-            Sync issue: {mailbox.syncError}
+          <p role="status" className="mb-6 text-[13px] text-[#6e6e73]">
+            Not synced yet. Your writing is saved on this device. ({mailbox.syncError})
           </p>
         )}
 
-        <section className="mb-10">
-          <SectionLabel icon={<Feather size={14} />} label="New mail" accent />
-          {!hasNew ? (
-            <div className="mailbox-empty-pin rounded-[1.35rem] px-6 py-10 text-center shadow-[0_12px_40px_rgba(61,52,41,0.06)] ring-1 ring-[#E8D5C4]/60">
-              <p className="mailbox-serif text-[17px] text-[#3D3429]">오늘은 조용한 우편함</p>
-              <p className="mx-auto mt-2 max-w-xs text-[13px] leading-relaxed text-[#8B7D6F]">
-                예약해 둔 편지가 도착하면 여기에 놓일 거예요. 지금은 미래의 너를 위해 한 줄
-                적어볼까요?
-              </p>
-            </div>
-          ) : (
-            <ul className="grid gap-4 sm:grid-cols-2">
-              {mailbox.dueLetters.map((letter, i) => (
-                <MailPin
-                  key={letter.id}
-                  variant="letter"
-                  title="Letter from past you"
-                  subtitle={`Arrived ${formatShort(letter.deliverOn)}`}
-                  tint="#E8D5C4"
-                  tilt={i % 2 === 0 ? -1.2 : 1.4}
-                  onClick={() => setModal({ type: 'letter', letter })}
-                />
-              ))}
-              {mailbox.duePrompts.map((prompt, i) => (
-                <MailPin
-                  key={prompt.id}
-                  variant="question"
-                  title="Question for you"
-                  subtitle={prompt.body}
-                  tint={prompt.envelopeColor}
-                  tilt={i % 2 === 0 ? 1.5 : -0.8}
-                  onClick={() => setModal({ type: 'prompt', prompt })}
-                  onHistory={
-                    mailbox.answersForPrompt(prompt.id).length > 0
-                      ? () => setModal({ type: 'history', prompt })
-                      : undefined
+        {page.name === 'question' && prompt ? (
+          <MailboxQuestionPage
+            key={prompt.id}
+            mailbox={mailbox}
+            prompt={prompt}
+            onBack={goHome}
+            progress={
+              page.queue && page.total && page.total > 1
+                ? { index: page.total - page.queue.length, total: page.total }
+                : undefined
+            }
+            onNext={
+              page.queue
+                ? () => {
+                    const [next, ...rest] = page.queue ?? []
+                    if (next) setPage({ name: 'question', id: next, queue: rest, total: page.total })
+                    else goHome()
                   }
-                />
-              ))}
-            </ul>
-          )}
-        </section>
+                : undefined
+            }
+          />
+        ) : page.name === 'letter' && letter ? (
+          <MailboxLetterPage mailbox={mailbox} letter={letter} onBack={goHome} />
+        ) : (
+          <div className="mailbox-enter">
+            <header className="mb-6 flex items-center justify-between gap-4 sm:mb-8">
+              <h1 className="whitespace-nowrap text-[34px] font-bold leading-tight tracking-[-0.022em] sm:text-[40px]">
+                Mailbox
+              </h1>
+              <div className="flex items-center gap-2">
+                {duePrompts.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={begin}
+                    className="min-h-11 shrink-0 whitespace-nowrap px-3 text-[15px] text-[#0066cc]"
+                  >
+                    One by one
+                  </button>
+                )}
+              <button
+                type="button"
+                onClick={() => setCompose('question')}
+                aria-label="New question or letter"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#1d1d1f] transition active:scale-95"
+              >
+                <Plus size={21} strokeWidth={2} />
+              </button>
+              </div>
+            </header>
 
-        <section className="mb-8">
-          <SectionLabel icon={<Clock3 size={14} />} label="Waiting" />
-          {!hasWaiting ? (
-            <p className="text-[13px] leading-relaxed text-[#8B7D6F]">
-              아직 도착 예정인 편지가 없어요. Write로 미래의 나에게 보낼 편지를 예약해 보세요.
-            </p>
-          ) : (
-            <ul className="columns-1 gap-4 sm:columns-2">
-              {mailbox.waitingLetters.map((letter, i) => (
-                <li key={letter.id} className="mb-4 break-inside-avoid">
-                  <MailPin
-                    variant="sealed"
-                    title="Sealed letter"
-                    subtitle={`Arrives in ${daysBetween(today, letter.deliverOn)} days`}
-                    tint="#E8E8ED"
-                    tilt={((i % 5) - 2) * 0.9}
-                    dimmed
-                    onClick={() => {}}
-                    onDelete={() => {
-                      if (window.confirm('Delete this sealed letter everywhere?')) {
-                        void mailbox.deleteLetter(letter.id)
-                      }
-                    }}
-                  />
-                </li>
-              ))}
-              {mailbox.waitingPrompts.map((prompt, i) => (
-                <li key={prompt.id} className="mb-4 break-inside-avoid">
-                  <MailPin
-                    variant="question"
-                    title="Next question"
-                    subtitle={`${prompt.body.slice(0, 72)}${prompt.body.length > 72 ? '…' : ''} · in ${daysBetween(today, prompt.nextDueOn)}d`}
-                    tint={prompt.envelopeColor}
-                    tilt={((i % 4) - 1.5) * 1.1}
-                    dimmed
-                    onClick={() => setModal({ type: 'history', prompt })}
-                    onDelete={() => {
-                      if (window.confirm('Delete this question and all its answers everywhere?')) {
-                        void mailbox.deletePrompt(prompt.id)
-                      }
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+            {!hasQuestions && !mailbox.loading && (
+              <section className="mb-10 rounded-[28px] bg-white px-6 py-10 sm:px-10 sm:py-12">
+                <h2 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.018em] sm:text-[32px]">
+                  Same questions, every year.
+                </h2>
+                <p className="mt-3 max-w-[30rem] text-[17px] leading-relaxed text-[#6e6e73]">
+                  Choose what to ask yourself. Each year your answers line up, so you can see what
+                  changed.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCompose('set')}
+                  className={`mt-8 ${primaryButton}`}
+                >
+                  Choose questions
+                </button>
+              </section>
+            )}
 
-        {mailbox.loading && (
-          <p className="text-center text-[12px] text-[#8B7D6F]">Loading mailbox…</p>
+            {hasQuestions && (
+              <MailboxOverview
+                mailbox={mailbox}
+                view={view}
+                onViewChange={setView}
+                onOpen={(id) => setPage({ name: 'question', id })}
+              />
+            )}
+
+            {hasLetters && (
+              <Group
+                title="Letters"
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setCompose('letter')}
+                    className="-my-2 py-2 text-[15px] text-[#0066cc]"
+                  >
+                    Write a letter
+                  </button>
+                }
+              >
+                {dueLetters.map((l) => (
+                  <Row
+                    key={l.id}
+                    title="A letter from past you"
+                    meta={`Written ${formatDate(l.writtenOn)}`}
+                    trailing={<Mail size={18} className="text-[#0066cc]" />}
+                    onClick={() => setPage({ name: 'letter', id: l.id })}
+                  />
+                ))}
+                {waitingLetters.map((l) => {
+                  const days = daysBetween(today, l.deliverOn)
+                  return (
+                    <li key={l.id} className="flex items-center gap-4 px-5 py-4 sm:px-6">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[17px] leading-snug">Sealed letter</p>
+                        <p className="mt-1 text-[14px] text-[#6e6e73]">
+                          Opens {formatDate(l.deliverOn)}, in {days} {days === 1 ? 'day' : 'days'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingLetter(l.id)}
+                        className="-my-2 py-2 text-[14px] text-[#6e6e73] hover:text-[#d70015]"
+                      >
+                        Delete
+                      </button>
+                      <Lock size={16} className="text-[#86868b]" aria-hidden />
+                    </li>
+                  )
+                })}
+                {openedLetters.map((l) => (
+                  <Row
+                    key={l.id}
+                    title={l.body}
+                    meta={`Written ${formatDate(l.writtenOn)}`}
+                    onClick={() => setPage({ name: 'letter', id: l.id })}
+                  />
+                ))}
+              </Group>
+            )}
+
+            {hasAnswers && (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={lookBack}
+                  className="px-4 py-3 text-[15px] text-[#0066cc]"
+                >
+                  Surprise me with an old answer
+                </button>
+              </div>
+            )}
+            {mailbox.loading && !hasQuestions && (
+              <p className="text-center text-[15px] text-[#6e6e73]">Loading…</p>
+            )}
+          </div>
         )}
       </div>
 
-      {composeOpen && (
+      {compose && (
         <MailboxComposeSheet
-          onClose={() => setComposeOpen(false)}
-          onSendLetter={(input) => mailbox.sendScheduledLetter(input)}
-          onCreateQuestion={(input) => mailbox.createRepeatingQuestion(input)}
+          initialMode={compose}
+          existing={mailbox.prompts.map((p) => p.body)}
+          onClose={() => setCompose(null)}
+          onSendLetter={(body, deliverInDays) =>
+            void mailbox.sendScheduledLetter({ body, deliverInDays })
+          }
+          onCreateQuestions={mailbox.createQuestions}
         />
       )}
-
-      {modal.type === 'letter' && (
-        <MailboxLetterModal
-          mode="read_letter"
-          letter={modal.letter}
-          onClose={() => setModal({ type: 'none' })}
-          onOpenLetter={() => void mailbox.openScheduledLetter(modal.letter.id)}
-        />
-      )}
-
-      {modal.type === 'prompt' && (
-        <MailboxLetterModal
-          mode="answer_prompt"
-          prompt={modal.prompt}
-          onClose={() => setModal({ type: 'none' })}
-          onSubmitAnswer={(body, feeling) => {
-            void mailbox.submitPromptAnswer(modal.prompt.id, body, feeling)
-            setModal({ type: 'none' })
-          }}
-        />
-      )}
-
-      {modal.type === 'read_answer' && (
-        <MailboxLetterModal
-          mode="read_answer"
-          letter={modal.letter}
-          onClose={() => setModal({ type: 'none' })}
-        />
-      )}
-
-      {modal.type === 'history' && (
-        <MailboxThreadHistory
-          prompt={modal.prompt}
-          answers={mailbox.answersForPrompt(modal.prompt.id)}
-          onClose={() => setModal({ type: 'none' })}
-          onOpenAnswer={(letter) => setModal({ type: 'read_answer', letter })}
-          onDeletePrompt={() => {
-            if (window.confirm('Delete this question and all answers on all devices?')) {
-              void mailbox.deletePrompt(modal.prompt.id)
-              setModal({ type: 'none' })
-            }
-          }}
-          onDeleteAnswer={(letterId) => {
-            if (window.confirm('Delete this answer everywhere?')) {
-              void mailbox.deleteLetter(letterId)
-            }
+      {deletingLetter && (
+        <ConfirmDialog
+          title="Delete this sealed letter?"
+          message="It will be removed from all your devices, unopened."
+          action="Delete letter"
+          onCancel={() => setDeletingLetter(null)}
+          onConfirm={() => {
+            void mailbox.deleteLetter(deletingLetter).catch(() => {})
+            setDeletingLetter(null)
           }}
         />
       )}
@@ -269,109 +241,53 @@ export function MailboxView({ mailbox }: MailboxViewProps) {
   )
 }
 
-function SectionLabel({
-  label,
-  icon,
-  accent,
-}: {
-  label: string
-  icon: React.ReactNode
-  accent?: boolean
-}) {
-  return (
-    <div className={`mb-3 flex items-center gap-2 ${accent ? 'text-[#A67C52]' : 'text-[#8B7D6F]'}`}>
-      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/80 shadow-sm ring-1 ring-[#E8D5C4]/50">
-        {icon}
-      </span>
-      <h2 className="text-[11px] font-semibold tracking-[0.22em] uppercase">{label}</h2>
-    </div>
-  )
-}
-
-function formatShort(dateKey: string): string {
-  return parseDateKey(dateKey).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
-function MailPin({
+function Group({
   title,
-  subtitle,
-  tint,
-  variant,
-  tilt,
-  dimmed,
-  onClick,
-  onHistory,
-  onDelete,
+  action,
+  children,
 }: {
   title: string
-  subtitle: string
-  tint: string
-  variant: 'letter' | 'question' | 'sealed'
-  tilt: number
-  dimmed?: boolean
-  onClick: () => void
-  onHistory?: () => void
-  onDelete?: () => void
+  action?: React.ReactNode
+  children: React.ReactNode
 }) {
-  const stamp =
-    variant === 'letter' ? '✉' : variant === 'question' ? '?' : '🔒'
-
   return (
-    <div
-      className={`group ${dimmed ? 'opacity-[0.88]' : ''}`}
-      style={{ transform: `rotate(${tilt}deg)` }}
-    >
-      <div className="mailbox-pin relative overflow-hidden rounded-[1.25rem] bg-[#FFFCF7] p-4 shadow-[0_10px_32px_rgba(61,52,41,0.08)] ring-1 ring-[#E8D5C4]/55 transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_40px_rgba(61,52,41,0.12)]">
-        <div
-          className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-40 blur-2xl"
-          style={{ backgroundColor: tint }}
-          aria-hidden
-        />
-        <div className="flex gap-3">
-          <div className="relative shrink-0">
-            <div
-              className="flex h-[4.5rem] w-[3.25rem] flex-col items-center justify-end rounded-md rounded-t-sm pb-2 shadow-[inset_0_-4px_8px_rgba(0,0,0,0.06),0_4px_12px_rgba(0,0,0,0.08)]"
-              style={{
-                background: `linear-gradient(165deg, ${tint} 0%, color-mix(in srgb, ${tint} 70%, #8B6914) 100%)`,
-              }}
-            >
-              <span className="text-[11px] opacity-80">{stamp}</span>
-            </div>
-            <div className="absolute -bottom-1 left-1/2 h-1 w-[85%] -translate-x-1/2 rounded-full bg-black/10 blur-[2px]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <button type="button" onClick={onClick} className="w-full text-left">
-              <p className="mailbox-serif text-[15px] leading-snug text-[#3D3429]">{title}</p>
-              <p className="mt-1.5 line-clamp-3 text-[12px] leading-relaxed text-[#6B5E52]">
-                {subtitle}
-              </p>
-            </button>
-            <div className="mt-2 flex flex-wrap items-center gap-3">
-              {onHistory && (
-                <button
-                  type="button"
-                  onClick={onHistory}
-                  className="text-[11px] font-medium tracking-wide text-[#A67C52] underline-offset-2 hover:underline"
-                >
-                  Past answers
-                </button>
-              )}
-              {onDelete && (
-                <button
-                  type="button"
-                  onClick={onDelete}
-                  className="text-[11px] font-medium text-[#B42318] underline-offset-2 hover:underline"
-                >
-                  Delete
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+    <section className="mb-10">
+      <div className="mb-3 flex items-baseline justify-between gap-4 px-1">
+        <h2 className="text-[22px] font-semibold tracking-[-0.015em]">{title}</h2>
+        {action}
       </div>
-    </div>
+      <ul className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
+        {children}
+      </ul>
+    </section>
+  )
+}
+
+function Row({
+  title,
+  meta,
+  trailing,
+  onClick,
+}: {
+  title: string
+  meta: string
+  trailing?: React.ReactNode
+  onClick: () => void
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-[#fafafc] active:bg-[#f0f0f3] sm:px-6"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-[17px] leading-snug">{title}</span>
+          <span className="mt-1 block text-[14px] text-[#6e6e73]">{meta}</span>
+        </span>
+        {trailing}
+        <ChevronRight size={18} className="shrink-0 text-[#b0b0b5]" aria-hidden />
+      </button>
+    </li>
   )
 }

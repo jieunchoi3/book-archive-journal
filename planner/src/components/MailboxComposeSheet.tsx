@@ -1,236 +1,264 @@
 import { useState } from 'react'
-import { X } from 'lucide-react'
-import { MAILBOX_DELIVER_PRESETS, MAILBOX_ENVELOPE_COLORS } from '../types/mailbox'
+import { Check, X } from 'lucide-react'
+import { YEARLY_QUESTION_SET } from '../data/yearlyQuestions'
+import { addDays, daysBetween, todayKey } from '../types/compass'
+import { MAILBOX_CADENCES, stepCadence } from '../lib/mailboxSchedule'
+import { Sheet, primaryButton } from './mailboxUi'
 
-type ComposeMode = 'letter' | 'question'
+export type ComposeMode = 'question' | 'set' | 'letter'
 
-interface MailboxComposeSheetProps {
+const TABS: { mode: ComposeMode; label: string }[] = [
+  { mode: 'question', label: 'Question' },
+  { mode: 'set', label: 'Ideas' },
+  { mode: 'letter', label: 'Letter' },
+]
+
+interface Props {
+  initialMode: ComposeMode
+  existing: string[]
   onClose: () => void
-  onSendLetter: (input: {
-    body: string
-    deliverInDays: number
-    envelopeColor: string
-  }) => void | Promise<void>
-  onCreateQuestion: (input: {
-    body: string
-    cadenceDays: number
-    firstAnswer: string
-    feeling: number | null
-    envelopeColor: string
-  }) => void | Promise<void>
+  onSendLetter: (body: string, deliverInDays: number) => void
+  onCreateQuestions: (bodies: string[], cadenceDays: number, firstAskOn: string) => void
 }
 
 export function MailboxComposeSheet({
+  initialMode,
+  existing,
   onClose,
   onSendLetter,
-  onCreateQuestion,
-}: MailboxComposeSheetProps) {
-  const [mode, setMode] = useState<ComposeMode>('letter')
-  const [body, setBody] = useState('')
-  const [firstAnswer, setFirstAnswer] = useState('')
-  const [deliverDays, setDeliverDays] = useState(30)
-  const [cadenceDays, setCadenceDays] = useState(30)
-  const [feeling, setFeeling] = useState<number | null>(null)
-  const [color, setColor] = useState<string>(MAILBOX_ENVELOPE_COLORS[0])
-  const [customDays, setCustomDays] = useState('')
+  onCreateQuestions,
+}: Props) {
+  const today = todayKey()
+  const [mode, setMode] = useState<ComposeMode>(initialMode)
+  const [question, setQuestion] = useState('')
+  const [letter, setLetter] = useState('')
+  const [cadence, setCadence] = useState<number | 'custom'>(365)
+  const [customDays, setCustomDays] = useState('45')
+  const [askOn, setAskOn] = useState(today)
+  const [openOn, setOpenOn] = useState(() => stepCadence(today, 365))
+  const [lang, setLang] = useState<'en' | 'ko'>('en')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
 
-  const MOOD = ['', '😔', '😐', '🙂', '😊', '🤩']
+  const cadenceDays = cadence === 'custom' ? Math.floor(Number(customDays)) : cadence
+  const has = (q: { en: string; ko: string }) => existing.includes(q.en) || existing.includes(q.ko)
+  const chosen = YEARLY_QUESTION_SET.flatMap((g) => g.questions).filter((q) => picked.has(q.en))
 
-  const effectiveDeliver =
-    customDays.trim() && mode === 'letter'
-      ? Math.max(1, parseInt(customDays, 10) || deliverDays)
-      : deliverDays
+  const ready =
+    mode === 'letter'
+      ? letter.trim() !== '' && openOn > today
+      : mode === 'set'
+        ? chosen.length > 0
+        : question.trim() !== '' && cadenceDays >= 1 && askOn !== ''
 
-  const handleSubmit = () => {
-    if (mode === 'letter') {
-      void onSendLetter({ body, deliverInDays: effectiveDeliver, envelopeColor: color })
-    } else {
-      void onCreateQuestion({
-        body,
-        cadenceDays,
-        firstAnswer,
-        feeling,
-        envelopeColor: color,
-      })
-    }
+  const submit = () => {
+    if (!ready) return
+    if (mode === 'letter') onSendLetter(letter, daysBetween(today, openOn))
+    else if (mode === 'set')
+      onCreateQuestions(
+        chosen.map((q) => q[lang]),
+        365,
+        today,
+      )
+    else onCreateQuestions([question], cadenceDays, askOn)
     onClose()
   }
 
-  const canSubmit =
-    mode === 'letter'
-      ? body.trim().length > 0
-      : body.trim().length > 0 && firstAnswer.trim().length > 0
+  const row = 'flex min-h-[56px] items-center justify-between gap-4 text-[17px]'
+  const field = 'min-h-11 bg-transparent text-right text-[17px] text-[#6e6e73]'
 
   return (
-    <div
-      className="fixed inset-0 z-[75] flex items-end justify-center bg-[#3D3429]/35 backdrop-blur-[2px] sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[#FFFCF7] shadow-[0_24px_80px_rgba(61,52,41,0.2)] ring-1 ring-[#E8D5C4]/60 sm:rounded-3xl"
-        onClick={(e) => e.stopPropagation()}
+    <Sheet label="New" onClose={onClose}>
+      <form
+        className="flex max-h-[88dvh] flex-col"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
       >
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
-          <h2 className="mailbox-serif text-[20px] text-[#3D3429]">Write to future you</h2>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-muted hover:bg-white">
-            <X size={18} />
+        <div className="flex items-center gap-3 px-5 pb-3 pt-5 sm:px-7 sm:pt-6">
+          <div className="flex min-w-0 flex-1 rounded-full bg-[#f0f0f3] p-1" role="group" aria-label="What to add">
+            {TABS.map((t) => (
+              <button
+                key={t.mode}
+                type="button"
+                aria-pressed={mode === t.mode}
+                onClick={() => setMode(t.mode)}
+                className={`min-h-9 flex-1 rounded-full px-2 text-[14px] font-medium transition-colors ${
+                  mode === t.mode ? 'bg-white shadow-[0_1px_4px_rgba(0,0,0,0.1)]' : 'text-[#6e6e73]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="flex h-11 w-9 items-center justify-center text-[#6e6e73]"
+          >
+            <X size={21} />
           </button>
         </div>
 
-        <div className="p-5">
-          <div className="mb-4 flex rounded-xl bg-white p-1 ring-1 ring-hairline">
-            <button
-              type="button"
-              onClick={() => setMode('letter')}
-              className={`flex-1 rounded-lg py-2 text-[13px] font-medium ${
-                mode === 'letter' ? 'bg-[#3D3429] text-[#FBF8F2]' : 'text-muted'
-              }`}
-            >
-              Letter
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('question')}
-              className={`flex-1 rounded-lg py-2 text-[13px] font-medium ${
-                mode === 'question' ? 'bg-[#3D3429] text-[#FBF8F2]' : 'text-muted'
-              }`}
-            >
-              Repeating question
-            </button>
-          </div>
-
-          <label className="mb-1.5 block text-[12px] font-semibold uppercase tracking-wide text-muted">
-            {mode === 'letter' ? 'Your letter' : 'Your question'}
-          </label>
-          <textarea
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            rows={4}
-            placeholder={
-              mode === 'letter'
-                ? 'Dear future me…'
-                : 'What do you think happiness is?'
-            }
-            className="w-full resize-none rounded-xl border border-hairline bg-white px-3.5 py-3 text-[15px] outline-none focus:ring-2 focus:ring-[#007AFF]/15"
-          />
-
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-2 sm:px-8">
           {mode === 'question' && (
             <>
-              <label className="mb-1.5 mt-4 block text-[12px] font-semibold uppercase tracking-wide text-muted">
-                Your answer today
-              </label>
               <textarea
-                value={firstAnswer}
-                onChange={(e) => setFirstAnswer(e.target.value)}
-                rows={4}
-                placeholder="Write how you feel right now…"
-                className="w-full resize-none rounded-xl border border-hairline bg-white px-3.5 py-3 text-[15px] outline-none focus:ring-2 focus:ring-[#007AFF]/15"
+                key="question"
+                aria-label="Your question"
+                autoFocus
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="What do you want to ask yourself?"
+                className="mt-4 block min-h-[130px] w-full resize-none text-[26px] font-semibold leading-[1.25] tracking-[-0.018em] outline-none [field-sizing:content] placeholder:text-[#86868b]"
               />
-              <p className="mt-3 text-[11px] font-medium text-muted">Mood (optional)</p>
-              <div className="mt-1 flex gap-2">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setFeeling(feeling === n ? null : n)}
-                    className={`rounded-lg px-2 py-1 text-lg ${
-                      feeling === n ? 'ring-2 ring-[#007AFF]/40' : ''
-                    }`}
+              <div className="mt-4 divide-y divide-[#e8e8ed] border-t border-[#e8e8ed]">
+                <label className={row}>
+                  Repeat
+                  <select
+                    value={cadence}
+                    onChange={(e) =>
+                      setCadence(e.target.value === 'custom' ? 'custom' : Number(e.target.value))
+                    }
+                    className={field}
                   >
-                    {MOOD[n]}
-                  </button>
-                ))}
-              </div>
-              <label className="mb-1.5 mt-4 block text-[12px] font-semibold uppercase tracking-wide text-muted">
-                Ask again every (days)
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {MAILBOX_DELIVER_PRESETS.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setCadenceDays(d)}
-                    className={`rounded-full px-3 py-1.5 text-[12px] font-medium ${
-                      cadenceDays === d
-                        ? 'bg-[#007AFF] text-white'
-                        : 'bg-white ring-1 ring-hairline text-[#636366]'
-                    }`}
-                  >
-                    {d}d
-                  </button>
-                ))}
-                <input
-                  type="number"
-                  min={1}
-                  value={cadenceDays}
-                  onChange={(e) => setCadenceDays(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="w-20 rounded-full border border-hairline px-2 py-1.5 text-center text-[12px]"
-                />
+                    {MAILBOX_CADENCES.map((c) => (
+                      <option key={c.days} value={c.days}>
+                        {c.label}
+                      </option>
+                    ))}
+                    <option value="custom">Custom</option>
+                  </select>
+                </label>
+                {cadence === 'custom' && (
+                  <label className={row}>
+                    Days between
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      inputMode="numeric"
+                      value={customDays}
+                      onChange={(e) => setCustomDays(e.target.value)}
+                      className={`${field} w-24`}
+                    />
+                  </label>
+                )}
+                <label className={row}>
+                  First asked
+                  <input
+                    type="date"
+                    min={today}
+                    value={askOn}
+                    onChange={(e) => setAskOn(e.target.value)}
+                    className={field}
+                  />
+                </label>
               </div>
             </>
+          )}
+
+          {mode === 'set' && (
+            <div className="pb-4 pt-3">
+              <div className="flex items-center justify-between gap-4">
+                <p className="text-[15px] text-[#6e6e73]">Asked every year, starting today.</p>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === 'en' ? 'ko' : 'en')}
+                  className="min-h-11 shrink-0 text-[15px] text-[#0066cc]"
+                >
+                  {lang === 'en' ? '한국어' : 'English'}
+                </button>
+              </div>
+              {YEARLY_QUESTION_SET.map((group) => (
+                <fieldset key={group.en} className="mt-4">
+                  <legend className="text-[20px] font-semibold tracking-[-0.015em]">
+                    {group[lang]}
+                  </legend>
+                  <div className="mt-1 divide-y divide-[#e8e8ed]">
+                    {group.questions.map((q) => {
+                      const added = has(q)
+                      const on = added || picked.has(q.en)
+                      return (
+                        <label
+                          key={q.en}
+                          className={`flex min-h-[52px] items-center gap-4 py-3 text-[17px] leading-snug ${
+                            added ? 'text-[#86868b]' : 'cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="peer sr-only"
+                            checked={on}
+                            disabled={added}
+                            onChange={() =>
+                              setPicked((prev) => {
+                                const next = new Set(prev)
+                                if (!next.delete(q.en)) next.add(q.en)
+                                return next
+                              })
+                            }
+                          />
+                          <span className="flex-1">{q[lang]}</span>
+                          <span
+                            aria-hidden
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-[#007AFF] peer-focus-visible:ring-offset-2 ${
+                              on
+                                ? added
+                                  ? 'bg-[#d2d2d7] text-white'
+                                  : 'bg-[#1d1d1f] text-white'
+                                : 'border-[1.5px] border-[#c7c7cc]'
+                            }`}
+                          >
+                            {on && <Check size={14} strokeWidth={3} />}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
           )}
 
           {mode === 'letter' && (
             <>
-              <label className="mb-1.5 mt-4 block text-[12px] font-semibold uppercase tracking-wide text-muted">
-                Deliver in
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {MAILBOX_DELIVER_PRESETS.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => {
-                      setDeliverDays(d)
-                      setCustomDays('')
-                    }}
-                    className={`rounded-full px-3 py-1.5 text-[12px] font-medium ${
-                      deliverDays === d && !customDays
-                        ? 'bg-[#007AFF] text-white'
-                        : 'bg-white ring-1 ring-hairline text-[#636366]'
-                    }`}
-                  >
-                    {d} days
-                  </button>
-                ))}
+              <textarea
+                key="letter"
+                aria-label="Your letter"
+                autoFocus
+                value={letter}
+                onChange={(e) => setLetter(e.target.value)}
+                placeholder="Dear future me,"
+                className="mt-4 block min-h-[220px] w-full resize-none text-[19px] leading-[1.6] outline-none [field-sizing:content] placeholder:text-[#86868b]"
+              />
+              <label className={`${row} mt-4 border-t border-[#e8e8ed]`}>
+                Opens on
                 <input
-                  type="number"
-                  min={1}
-                  placeholder="Custom"
-                  value={customDays}
-                  onChange={(e) => setCustomDays(e.target.value)}
-                  className="w-24 rounded-full border border-hairline px-2 py-1.5 text-center text-[12px]"
+                  type="date"
+                  min={addDays(today, 1)}
+                  value={openOn}
+                  onChange={(e) => setOpenOn(e.target.value)}
+                  className={field}
                 />
-              </div>
+              </label>
             </>
           )}
+        </div>
 
-          <p className="mb-2 mt-4 text-[11px] font-medium text-muted">Envelope color</p>
-          <div className="flex flex-wrap gap-2">
-            {MAILBOX_ENVELOPE_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setColor(c)}
-                className={`h-8 w-8 rounded-full ring-2 ${
-                  color === c ? 'ring-[#007AFF]' : 'ring-transparent'
-                }`}
-                style={{ backgroundColor: c }}
-                aria-label="Envelope color"
-              />
-            ))}
-          </div>
-
-          <button
-            type="button"
-            disabled={!canSubmit}
-            onClick={handleSubmit}
-            className="mt-6 w-full rounded-2xl bg-[#007AFF] py-3.5 text-[15px] font-semibold text-white shadow-sm disabled:opacity-40"
-          >
-            Seal & send
+        <div className="border-t border-[#e8e8ed] px-6 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-8 sm:pb-6">
+          <button type="submit" disabled={!ready} className={`w-full ${primaryButton}`}>
+            {mode === 'letter'
+              ? 'Seal letter'
+              : mode === 'set'
+                ? chosen.length
+                  ? `Add ${chosen.length} ${chosen.length === 1 ? 'question' : 'questions'}`
+                  : 'Choose questions to add'
+                : 'Add question'}
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </Sheet>
   )
 }
