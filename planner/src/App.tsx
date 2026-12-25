@@ -28,6 +28,7 @@ import { todayKey } from './types/compass'
 
 function AppContent() {
   const [view, setView] = useState<AppView>('weekly')
+  const [bestYear, setBestYear] = useState<number | undefined>()
   const [compassRoute, setCompassRoute] = useState<CompassRoute>({
     page: 'overview',
   })
@@ -87,13 +88,19 @@ function AppContent() {
       ) : view === 'cloud-diary' ? (
         <CloudDiaryView expenses={expenses} />
       ) : view === 'mailbox' ? (
-        <MailboxView mailbox={mailbox} />
+        <MailboxView
+          mailbox={mailbox}
+          onOpenBest={(year) => {
+            setBestYear(year)
+            setView('taste')
+          }}
+        />
       ) : view === 'expenses' ? (
         <ExpenseView expenses={expenses} />
       ) : view === 'snap' ? (
         <SnapView snap={snap} />
       ) : view === 'taste' ? (
-        <TasteStickerView />
+        <TasteStickerView initialBestYear={bestYear} />
       ) : view === 'compass' ? (
         <CompassView
           compass={compass}
@@ -122,6 +129,7 @@ function AppContent() {
       <BottomNav
         active={view}
         onChange={(v) => {
+          setBestYear(undefined)
           if (v === 'compass') setCompassRoute({ page: 'overview' })
           setView(v)
         }}

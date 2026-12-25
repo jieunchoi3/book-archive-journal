@@ -4,6 +4,7 @@ import type { MailboxLetter, MailboxPrompt } from '../types/mailbox'
 import { todayKey } from '../types/compass'
 import { NEVER_DUE, NO_REPEAT_DAYS, cadenceLabel, isYearly } from '../lib/mailboxSchedule'
 import { readDraft, writeDraft } from '../lib/mailboxDraft'
+import { MailboxBest } from './MailboxBest'
 import { MOODS, formatDate } from './mailboxUi'
 
 const yearOf = (l: MailboxLetter) => l.writtenOn.slice(0, 4)
@@ -14,9 +15,10 @@ interface Props {
   view: string
   onViewChange: (view: string) => void
   onOpen: (promptId: string) => void
+  onOpenBest: (year: number) => void
 }
 
-export function MailboxOverview({ mailbox, view, onViewChange, onOpen }: Props) {
+export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBest }: Props) {
   const today = todayKey()
   const thisYear = today.slice(0, 4)
   const prompts = mailbox.prompts
@@ -61,6 +63,14 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen }: Props) 
           </p>
         )}
       </div>
+
+      {view !== 'all' && (
+        <MailboxBest
+          key={view}
+          year={parseInt(view, 10)}
+          onOpenTaste={() => onOpenBest(parseInt(view, 10))}
+        />
+      )}
 
       {view === 'all' ? (
         <AllYears mailbox={mailbox} prompts={prompts} years={years} onOpen={onOpen} />
@@ -115,7 +125,6 @@ export function MailboxQuestionLog({
   onOpen: (promptId: string) => void
 }) {
   const [text, setText] = useState('')
-  const today = todayKey()
   const prompts = mailbox.prompts
     .filter((p) => p.isActive && !isYearly(p))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -161,31 +170,72 @@ export function MailboxQuestionLog({
         </p>
       ) : (
         <ul className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
-          {prompts.map((p) => {
-            const answers = mailbox.answersForPrompt(p.id)
-            const due = p.nextDueOn <= today
-            return (
-              <li key={p.id} className="px-5 py-4 sm:px-7 sm:py-5">
-                <Question prompt={p} onOpen={onOpen} />
-                {(answers.length === 0 || due) && (
-                  <AnswerField
-                    label={p.body}
-                    draftId={p.id}
-                    onSave={(body) => void mailbox.submitPromptAnswer(p.id, body)}
-                  />
-                )}
-                {answers.map((a) => (
-                  <div key={a.id} className="mt-2">
-                    <EditableAnswer answer={a} onSave={(body) => mailbox.editLetter(a.id, body)} />
-                    <p className="text-[14px] text-[#6e6e73]">{formatDate(a.writtenOn)}</p>
-                  </div>
-                ))}
-              </li>
-            )
-          })}
+          {prompts.map((p) => (
+            <LogItem key={p.id} mailbox={mailbox} prompt={p} onOpen={onOpen} />
+          ))}
         </ul>
       )}
     </section>
+  )
+}
+
+function LogItem({
+  mailbox,
+  prompt,
+  onOpen,
+}: {
+  mailbox: MailboxActions
+  prompt: MailboxPrompt
+  onOpen: (promptId: string) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [adding, setAdding] = useState(() => readDraft(prompt.id) !== '')
+  const answers = mailbox.answersForPrompt(prompt.id)
+  const writing = answers.length === 0 || prompt.nextDueOn <= todayKey() || adding
+  const earlier = answers.length - 1
+  const link = 'min-h-11 text-[15px] text-[#0066cc]'
+
+  return (
+    <li className="px-5 py-4 sm:px-7 sm:py-5">
+      <Question prompt={prompt} onOpen={onOpen} />
+      {writing && (
+        <AnswerField
+          label={prompt.body}
+          draftId={prompt.id}
+          onSave={(body) => {
+            void mailbox.submitPromptAnswer(prompt.id, body)
+            setAdding(false)
+          }}
+        />
+      )}
+      {(expanded ? answers : answers.slice(0, 1)).map((a) => (
+        <div key={a.id} className="mt-3">
+          <p className="text-[14px] text-[#6e6e73]">{formatDate(a.writtenOn)}</p>
+          <EditableAnswer answer={a} onSave={(body) => mailbox.editLetter(a.id, body)} />
+        </div>
+      ))}
+      {answers.length > 0 && (
+        <div className="-mb-2 mt-1 flex flex-wrap gap-x-6">
+          {earlier > 0 && (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+              className={link}
+            >
+              {expanded
+                ? 'Hide earlier answers'
+                : `Show ${earlier} earlier ${earlier === 1 ? 'answer' : 'answers'}`}
+            </button>
+          )}
+          {!writing && (
+            <button type="button" onClick={() => setAdding(true)} className={link}>
+              Add another answer
+            </button>
+          )}
+        </div>
+      )}
+    </li>
   )
 }
 

@@ -4,6 +4,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Crown,
   ImageIcon,
   ImagePlus,
   Palette,
@@ -15,6 +16,8 @@ import {
   X,
 } from 'lucide-react'
 import { useTasteStickers } from '../hooks/useTasteStickers'
+import { useTasteBest } from '../hooks/useTasteBest'
+import { TasteTournament } from './TasteTournament'
 import { ColourPolaroidEditor } from './ColourPolaroidEditor'
 import { compressImageSource } from '../lib/diaryImage'
 import { handleClipboardImagePaste } from '../lib/clipboardImage'
@@ -63,8 +66,13 @@ function formatPolaroidDate(dateKey: string) {
   return `${y}.${Number(m)}.${Number(d)}`
 }
 
-export function TasteStickerView() {
+export function TasteStickerView({ initialBestYear }: { initialBestYear?: number }) {
   const taste = useTasteStickers()
+  const best = useTasteBest()
+  const thisYear = new Date().getFullYear()
+  /** Set while the "Best of" page is open. */
+  const [bestYear, setBestYear] = useState<number | null>(initialBestYear ?? null)
+  const [playing, setPlaying] = useState(false)
   const soundUnlocked = useTasteSoundUnlock()
   const [showAdd, setShowAdd] = useState(false)
   const [selected, setSelected] = useState<TasteSticker | null>(null)
@@ -73,6 +81,21 @@ export function TasteStickerView() {
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [showBatchCategory, setShowBatchCategory] = useState(false)
+
+  /** A dated card belongs to its own year; an undated one to this year. */
+  const pickYear = (s: TasteSticker) =>
+    bestYear ?? (hasTasteDate(s.dateKey) ? Number(s.dateKey.slice(0, 4)) : thisYear)
+  const bestPicks = bestYear === null ? [] : best.picksFor(bestYear)
+  const bestStickers = bestPicks.flatMap((p) => {
+    const s = taste.stickers.find((x) => x.id === p.stickerId)
+    return s && (taste.kindFilter === 'all' || s.categoryId === taste.kindFilter) ? [s] : []
+  })
+  const shown = bestYear === null ? taste.visibleStickers : bestStickers
+  const crownFor = (id: string): 'overall' | 'category' | undefined => {
+    const p = bestPicks.find((x) => x.stickerId === id)
+    return p?.overallWinner ? 'overall' : p?.categoryWinner ? 'category' : undefined
+  }
+  const filterName = taste.categories.find((c) => c.id === taste.kindFilter)?.name
 
   const exitSelectMode = useCallback(() => {
     setSelectMode(false)
@@ -101,13 +124,13 @@ export function TasteStickerView() {
   }
 
   const selectAllVisible = () => {
-    setSelectedIds(new Set(taste.visibleStickers.map((s) => s.id)))
+    setSelectedIds(new Set(shown.map((s) => s.id)))
   }
 
   const selectedCount = selectedIds.size
   const allVisibleSelected =
-    taste.visibleStickers.length > 0 &&
-    taste.visibleStickers.every((s) => selectedIds.has(s.id))
+    shown.length > 0 &&
+    shown.every((s) => selectedIds.has(s.id))
 
   const batchDelete = () => {
     if (!selectedCount) return
@@ -123,6 +146,10 @@ export function TasteStickerView() {
   }
 
   const shiftMonth = (delta: number) => {
+    if (bestYear !== null) {
+      setBestYear(bestYear + delta)
+      return
+    }
     taste.setBrowseMode('month')
     const d = new Date(taste.year, taste.month + delta, 1)
     taste.setViewMonth(d.getFullYear(), d.getMonth())
@@ -159,13 +186,18 @@ export function TasteStickerView() {
             type="button"
             onClick={() => shiftMonth(-1)}
             className="rounded-full p-2 text-[#fffac0]/90 transition hover:bg-white/10 hover:text-[#fffac0]"
-            aria-label="Previous month"
+            aria-label={bestYear === null ? 'Previous month' : 'Previous year'}
           >
             <ChevronLeft size={28} strokeWidth={2.25} />
           </button>
 
           <div className="min-w-0 flex-1 text-center sm:flex-none sm:px-6">
-            {taste.browseMode === 'atlas' ? (
+            {bestYear !== null ? (
+              <h1 className="taste-month-title text-[40px] leading-[0.95] tracking-[0.05em] text-[#fffac0] drop-shadow-[0_2px_0_rgba(40,20,10,0.45)] sm:text-[50px]">
+                <span className="block text-[0.72em]">Best of</span>
+                <span className="block">{bestYear}</span>
+              </h1>
+            ) : taste.browseMode === 'atlas' ? (
               <button
                 type="button"
                 onClick={() => taste.setBrowseMode('month')}
@@ -189,7 +221,7 @@ export function TasteStickerView() {
             type="button"
             onClick={() => shiftMonth(1)}
             className="rounded-full p-2 text-[#fffac0]/90 transition hover:bg-white/10 hover:text-[#fffac0]"
-            aria-label="Next month"
+            aria-label={bestYear === null ? 'Next month' : 'Next year'}
           >
             <ChevronRight size={28} strokeWidth={2.25} />
           </button>
@@ -198,14 +230,30 @@ export function TasteStickerView() {
         <div className="mb-4 flex flex-wrap justify-center gap-2">
           <button
             type="button"
-            onClick={() => taste.setBrowseMode('atlas')}
+            onClick={() => {
+              setBestYear(null)
+              taste.setBrowseMode('atlas')
+            }}
             className={`rounded-full px-4 py-1.5 text-[12px] font-semibold tracking-wide transition ${
-              taste.browseMode === 'atlas'
+              bestYear === null && taste.browseMode === 'atlas'
                 ? 'bg-[#fffac0] text-[#3a2010] shadow-sm'
                 : 'bg-[#fffde8]/35 text-[#fffac0] ring-1 ring-[#fffac0]/35 hover:bg-[#fffde8]/50'
             }`}
           >
             View all
+          </button>
+          <button
+            type="button"
+            aria-pressed={bestYear !== null}
+            onClick={() => setBestYear(bestYear === null ? thisYear : null)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold ring-1 transition ${
+              bestYear !== null
+                ? 'bg-[#fffac0] text-[#3a2010] ring-[#fffac0] shadow-sm'
+                : 'bg-[#fffde8]/35 text-[#fffac0] ring-[#fffac0]/35 hover:bg-[#fffde8]/50'
+            }`}
+          >
+            <Crown size={13} />
+            Best of {bestYear ?? thisYear}
           </button>
           <button
             type="button"
@@ -306,6 +354,49 @@ export function TasteStickerView() {
           </p>
         ) : null}
 
+        {best.error ? (
+          <p
+            role="alert"
+            className="mb-3 rounded-xl bg-red-950/60 px-4 py-2 text-center text-[13px] text-red-100"
+          >
+            {best.error}
+          </p>
+        ) : null}
+
+        {bestYear !== null && !taste.loading && !selectMode ? (
+          <div className="mb-6 flex flex-col items-center gap-3 text-center">
+            {shown.length >= 2 ? (
+              <button
+                type="button"
+                onClick={() => setPlaying(true)}
+                className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#fffac0] px-7 text-[17px] font-bold text-[#3a2010] shadow-[0_6px_20px_rgba(0,0,0,0.25)] transition active:scale-[0.97]"
+              >
+                <Crown size={18} fill="currentColor" aria-hidden />
+                {filterName ? `${filterName} 왕중왕전` : `${bestYear} 왕중왕전`}
+              </button>
+            ) : (
+              <p className="rounded-full bg-[#2b1508]/75 px-5 py-2.5 text-[15px] text-[#fffac0]">
+                {shown.length === 1
+                  ? 'Pick one more to start 왕중왕전.'
+                  : 'Nothing picked here yet. Tap the crown on a polaroid to add it.'}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setBestYear(null)
+                taste.setBrowseMode('atlas')
+                setSelected(null)
+                setSelectedIds(new Set())
+                setSelectMode(true)
+              }}
+              className="min-h-11 rounded-full bg-[#2b1508]/75 px-5 text-[15px] font-semibold text-[#fffac0]"
+            >
+              Choose polaroids
+            </button>
+          </div>
+        ) : null}
+
         {taste.loading ? (
           <p className="py-24 text-center text-sm text-[#fffac0]/80">Loading…</p>
         ) : (
@@ -316,14 +407,14 @@ export function TasteStickerView() {
             </p>
           ) : null}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
-            {!selectMode && (
+            {!selectMode && bestYear === null && (
               <AddPolaroidCard
                 delayMs={0}
                 colourMode={colourAddMode}
                 onClick={() => setShowAdd(true)}
               />
             )}
-            {taste.visibleStickers.map((sticker, i) => (
+            {shown.map((sticker, i) => (
               <PolaroidCard
                 key={sticker.id}
                 sticker={sticker}
@@ -334,6 +425,10 @@ export function TasteStickerView() {
                 selected={selectedIds.has(sticker.id)}
                 onToggleSelect={() => toggleSelected(sticker.id)}
                 onClick={() => setSelected(sticker)}
+                bestYear={pickYear(sticker)}
+                picked={best.isPicked(pickYear(sticker), sticker.id)}
+                crown={crownFor(sticker.id)}
+                onTogglePick={() => best.toggle(pickYear(sticker), sticker.id)}
               />
             ))}
           </div>
@@ -480,12 +575,35 @@ export function TasteStickerView() {
         />
       )}
 
+      {playing && bestYear !== null && (
+        <TasteTournament
+          title={filterName ? `Best ${filterName} of ${bestYear}` : `Best of ${bestYear}`}
+          items={shown}
+          categories={taste.categories}
+          onWinner={(winner) =>
+            best.setWinner(
+              bestYear,
+              winner,
+              shown,
+              taste.kindFilter === 'all' ? 'overall' : 'category',
+            )
+          }
+          onClose={() => setPlaying(false)}
+        />
+      )}
+
       {selectMode && (
         <BatchSelectBar
           selectedCount={selectedCount}
           allVisibleSelected={allVisibleSelected}
           onSelectAll={selectAllVisible}
           onClear={() => setSelectedIds(new Set())}
+          onBest={() => {
+            const chosen = taste.stickers.filter((s) => selectedIds.has(s.id))
+            best.addMany(chosen.map((s) => ({ year: pickYear(s), stickerId: s.id })))
+            exitSelectMode()
+            setBestYear(pickYear(chosen[0]!))
+          }}
           onMove={() => setShowBatchCategory(true)}
           onDelete={batchDelete}
           onCancel={exitSelectMode}
@@ -1039,6 +1157,10 @@ function PolaroidCard({
   selected = false,
   onToggleSelect,
   onClick,
+  bestYear,
+  picked,
+  crown,
+  onTogglePick,
 }: {
   sticker: TasteSticker
   category: TasteCategory
@@ -1048,6 +1170,10 @@ function PolaroidCard({
   selected?: boolean
   onToggleSelect?: () => void
   onClick: () => void
+  bestYear: number
+  picked: boolean
+  crown?: 'overall' | 'category'
+  onTogglePick: () => void
 }) {
   const strip = sticker.stripColor || '#fffac0'
   const lightFrame = isLightPolaroidStrip(strip)
@@ -1083,6 +1209,30 @@ function PolaroidCard({
         onMouseEnter={() => setHovering(true)}
         onMouseLeave={() => setHovering(false)}
       >
+        {!selectMode && (
+          <button
+            type="button"
+            aria-pressed={picked}
+            aria-label={`Best of ${bestYear}: ${sticker.title}`}
+            title={picked ? `Remove from Best of ${bestYear}` : `Add to Best of ${bestYear}`}
+            onClick={onTogglePick}
+            className={`absolute right-1 top-1 z-20 flex h-11 w-11 items-center justify-center transition-opacity focus-visible:opacity-100 ${
+              picked ? '' : 'opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
+            }`}
+          >
+            <span
+              className={`flex h-8 w-8 items-center justify-center rounded-full shadow-md ${
+                crown === 'overall'
+                  ? 'bg-[#3a2010] text-[#ffd60a]'
+                  : picked
+                    ? 'bg-[#fffac0] text-[#3a2010]'
+                    : 'bg-black/55 text-white'
+              }`}
+            >
+              <Crown size={16} fill={crown ? 'currentColor' : 'none'} aria-hidden />
+            </span>
+          </button>
+        )}
         <div
           role="button"
           tabIndex={0}
@@ -1206,6 +1356,7 @@ function BatchSelectBar({
   allVisibleSelected,
   onSelectAll,
   onClear,
+  onBest,
   onMove,
   onDelete,
   onCancel,
@@ -1214,6 +1365,7 @@ function BatchSelectBar({
   allVisibleSelected: boolean
   onSelectAll: () => void
   onClear: () => void
+  onBest: () => void
   onMove: () => void
   onDelete: () => void
   onCancel: () => void
@@ -1235,8 +1387,17 @@ function BatchSelectBar({
           <button
             type="button"
             disabled={selectedCount === 0}
+            onClick={onBest}
+            className="inline-flex items-center gap-1 rounded-full bg-[#fffac0] px-3 py-1.5 text-[11px] font-semibold text-[#3a2010] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Crown size={12} />
+            Add to Best
+          </button>
+          <button
+            type="button"
+            disabled={selectedCount === 0}
             onClick={onMove}
-            className="rounded-full bg-[#fffac0] px-3 py-1.5 text-[11px] font-semibold text-[#3a2010] disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-full bg-[#fffde8]/15 px-3 py-1.5 text-[11px] font-semibold text-[#fffac0] ring-1 ring-[#fffac0]/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
             Move category
           </button>

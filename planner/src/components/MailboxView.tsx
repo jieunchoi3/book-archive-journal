@@ -23,7 +23,13 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'letters', label: 'Letters' },
 ]
 
-export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
+export function MailboxView({
+  mailbox,
+  onOpenBest,
+}: {
+  mailbox: MailboxActions
+  onOpenBest: (year: number) => void
+}) {
   const [page, setPageState] = useState<Page>({ name: 'home' })
   const [tab, setTab] = useState<Tab>('yearly')
   const [view, setView] = useState(() => todayKey().slice(0, 4))
@@ -180,6 +186,7 @@ export function MailboxView({ mailbox }: { mailbox: MailboxActions }) {
                 mailbox={mailbox}
                 view={view}
                 onViewChange={setView}
+                onOpenBest={onOpenBest}
                 onOpen={(id) => setPage({ name: 'question', id })}
               />
             )}
