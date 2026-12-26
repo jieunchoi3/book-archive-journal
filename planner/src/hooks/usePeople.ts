@@ -25,11 +25,14 @@ export interface Person {
   place: string
   canHelp: string
   note: string
+  /** "YYYY-MM", or empty when unknown. */
+  metOn: string
+  photoPath: string | null
   /** Where on the ring they stand, in radians. */
   angle: number
   createdAt: string
 }
-export type PersonDraft = Omit<Person, 'id' | 'angle' | 'createdAt'>
+export type PersonDraft = Omit<Person, 'id' | 'angle' | 'createdAt' | 'photoPath'>
 
 export interface Move {
   personId: string
@@ -47,16 +50,23 @@ type PersonRow = {
   place: string
   can_help: string
   note: string
+  met_on: string | null
+  photo_path: string | null
   angle: number
   created_at: string
 }
 type MoveRow = { person_id: string; moved_on: string; zone: number }
+
+const PHOTOS = 'people-photos'
+const DAY_SECONDS = 60 * 60 * 24
 
 export function usePeople() {
   const { user } = useAuth()
   const userId = user.id
   const [people, setPeople] = useState<Person[]>([])
   const [moves, setMoves] = useState<Move[]>([])
+  /** Person id to an address that can be shown. */
+  const [photos, setPhotos] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -88,6 +98,8 @@ export function usePeople() {
       place: r.place,
       canHelp: r.can_help,
       note: r.note,
+      metOn: r.met_on?.slice(0, 7) ?? '',
+      photoPath: r.photo_path,
       angle: r.angle,
       createdAt: r.created_at,
     }))
@@ -99,6 +111,19 @@ export function usePeople() {
         zone: r.zone,
       })),
     )
+    const paths = peopleRef.current.flatMap((p) => (p.photoPath ? [p.photoPath] : []))
+    if (!paths.length) return
+    const { data } = await supabase.storage.from(PHOTOS).createSignedUrls(paths, DAY_SECONDS)
+    const urls = new Map((data ?? []).map((d) => [d.path, d.signedUrl]))
+    setPhotos((prev) => ({
+      ...Object.fromEntries(
+        peopleRef.current.flatMap((p) => {
+          const url = p.photoPath && urls.get(p.photoPath)
+          return url ? [[p.id, url]] : []
+        }),
+      ),
+      ...prev,
+    }))
   }, [userId])
 
   useEffect(() => {
@@ -151,6 +176,8 @@ export function usePeople() {
             place: person.place,
             can_help: person.canHelp,
             note: person.note,
+            met_on: person.metOn ? `${person.metOn}-01` : null,
+            photo_path: person.photoPath,
             angle: person.angle,
             created_at: person.createdAt,
           },
@@ -199,6 +226,7 @@ export function usePeople() {
       savePerson({
         ...draft,
         id,
+        photoPath: null,
         angle: Math.random() * Math.PI * 2,
         createdAt: new Date().toISOString(),
       })
@@ -216,8 +244,38 @@ export function usePeople() {
     [savePerson],
   )
 
+  /** dataUrl: a square JPEG, or null to take the photo away. */
+  const setPhoto = useCallback(
+    (id: string, dataUrl: string | null) => {
+      const person = peopleRef.current.find((p) => p.id === id)
+      if (!person) return
+      const old = person.photoPath
+      const path = dataUrl ? `${userId}/${id}-${Date.now()}.jpg` : null
+      setPhotos((prev) => {
+        const next = { ...prev }
+        if (dataUrl) next[id] = dataUrl
+        else delete next[id]
+        return next
+      })
+      if (path && dataUrl)
+        queue(async () =>
+          supabase.storage
+            .from(PHOTOS)
+            .upload(path, await (await fetch(dataUrl)).blob(), {
+              contentType: 'image/jpeg',
+              upsert: true,
+            }),
+        )
+      savePerson({ ...person, photoPath: path })
+      if (old) queue(() => supabase.storage.from(PHOTOS).remove([old]))
+    },
+    [queue, savePerson, userId],
+  )
+
   const remove = useCallback(
     (id: string) => {
+      const photo = peopleRef.current.find((p) => p.id === id)?.photoPath
+      if (photo) queue(() => supabase.storage.from(PHOTOS).remove([photo]))
       peopleRef.current = peopleRef.current.filter((p) => p.id !== id)
       setPeople(peopleRef.current)
       setMoves((prev) => prev.filter((m) => m.personId !== id))
@@ -248,6 +306,7 @@ export function usePeople() {
 
   return {
     people,
+    photos,
     history,
     loading,
     loadFailed,
@@ -259,6 +318,7 @@ export function usePeople() {
     update,
     move,
     removeMove,
+    setPhoto,
     remove,
   }
 }

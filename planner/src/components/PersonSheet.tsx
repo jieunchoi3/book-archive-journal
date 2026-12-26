@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Camera, X } from 'lucide-react'
 import {
   KINDS,
   OUTSIDE,
@@ -10,7 +10,10 @@ import {
   type PersonDraft,
 } from '../hooks/usePeople'
 import { todayKey } from '../types/compass'
-import { ConfirmDialog, Sheet, formatDate, primaryButton } from './mailboxUi'
+import { squarePhoto } from '../lib/squarePhoto'
+import { MonthPicker, monthName } from './MonthPicker'
+import { PersonFace } from './PersonFace'
+import { ConfirmDialog, Sheet, primaryButton } from './mailboxUi'
 
 const input =
   'mt-1.5 w-full rounded-[14px] border border-[#d2d2d7] bg-white px-3.5 py-2.5 text-[16px] text-[#1d1d1f] outline-none focus:border-[#0071e3]'
@@ -24,6 +27,7 @@ const EMPTY: PersonDraft = {
   place: '',
   canHelp: '',
   note: '',
+  metOn: todayKey().slice(0, 7),
 }
 
 export function Choices<T extends string | number>({
@@ -77,7 +81,13 @@ export function PersonSheet({
   const [zone, setZone] = useState(OUTSIDE)
   const [nameMissing, setNameMissing] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [pastDate, setPastDate] = useState('')
+  const [met, setMet] = useState(() => (person ? person.metOn : EMPTY.metOn).split('-'))
+  const [metMissing, setMetMissing] = useState(false)
+  const [past, setPast] = useState(['', ''])
+  /** undefined: unchanged; null: taken away. */
+  const [photo, setPhoto] = useState<string | null | undefined>(undefined)
+  const [photoError, setPhotoError] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
   const [pastZone, setPastZone] = useState(1)
   const set = (patch: Partial<PersonDraft>) => setDraft((d) => ({ ...d, ...patch }))
 
@@ -88,10 +98,20 @@ export function PersonSheet({
       document.getElementById('person-name')?.focus()
       return
     }
+    const [y = '', m = ''] = met
+    if (Boolean(y) !== Boolean(m)) {
+      setMetMissing(true)
+      return
+    }
+    const next = { ...draft, name, metOn: y && m ? `${y}-${m}` : '' }
+    const id = person ? person.id : actions.add(next, zone)
+    // Only what this form edits: the photo and the place in the room are kept elsewhere.
     if (person) {
-      actions.update(person.id, { ...draft, name })
-      onClose()
-    } else onClose(actions.add({ ...draft, name }, zone))
+      const { kind, contact, howMet, field, place, canHelp, note, metOn } = next
+      actions.update(id, { name, kind, contact, howMet, field, place, canHelp, note, metOn })
+    }
+    if (photo !== undefined) actions.setPhoto(id, photo)
+    onClose(person ? undefined : id)
   }
 
   const text = (key: keyof PersonDraft, label: string, hint = '') => (
@@ -105,6 +125,9 @@ export function PersonSheet({
       />
     </label>
   )
+
+  const shownPhoto =
+    photo === undefined ? (person ? actions.photos[person.id] : undefined) : (photo ?? undefined)
 
   if (deleting && person)
     return (
@@ -138,6 +161,60 @@ export function PersonSheet({
         </header>
 
         <div className="space-y-5 overflow-y-auto px-6 pb-6">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              aria-label={shownPhoto ? 'Change photo' : 'Add photo'}
+              onClick={() => file.current?.click()}
+              className="relative rounded-full"
+            >
+              {shownPhoto || draft.name.trim() ? (
+                <PersonFace person={draft} photo={shownPhoto} size={84} />
+              ) : (
+                <span className="block h-[84px] w-[84px] rounded-full bg-[#f0f0f3]" />
+              )}
+              <span className="absolute -bottom-0.5 -right-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-[#1d1d1f] text-white ring-2 ring-white">
+                <Camera size={15} aria-hidden />
+              </span>
+            </button>
+            <div className="text-[15px]">
+              <button
+                type="button"
+                onClick={() => file.current?.click()}
+                className="block min-h-10 text-[#0066cc]"
+              >
+                {shownPhoto ? 'Change photo' : 'Add photo'}
+              </button>
+              {shownPhoto && (
+                <button
+                  type="button"
+                  onClick={() => setPhoto(null)}
+                  className="block min-h-10 text-[#6e6e73]"
+                >
+                  Remove photo
+                </button>
+              )}
+              {photoError && (
+                <p role="alert" className="text-[#d70015]">
+                  Couldn’t read that photo. Try another one.
+                </p>
+              )}
+            </div>
+            <input
+              ref={file}
+              type="file"
+              accept="image/*"
+              aria-label="Photo file"
+              className="hidden"
+              onChange={(e) => {
+                const chosen = e.target.files?.[0]
+                e.target.value = ''
+                if (!chosen) return
+                setPhotoError(false)
+                squarePhoto(chosen).then(setPhoto, () => setPhotoError(true))
+              }}
+            />
+          </div>
           <div>
             <label className="block text-[14px] text-[#6e6e73]">
               Name
@@ -171,6 +248,22 @@ export function PersonSheet({
               <Choices label="Distance" options={zoneOptions} value={zone} onChange={setZone} />
             </div>
           )}
+          <div>
+            <MonthPicker
+              label="When you met"
+              year={met[0] ?? ''}
+              month={met[1] ?? ''}
+              onChange={(y, m) => {
+                setMet([y, m])
+                setMetMissing(false)
+              }}
+            />
+            {metMissing && (
+              <p role="alert" className="mt-1.5 text-[14px] text-[#d70015]">
+                연도랑 월을 둘 다 골라줘
+              </p>
+            )}
+          </div>
           {text('canHelp', 'What could they help with, or you help them with?')}
           <div className="grid gap-4 sm:grid-cols-2">
             {text('contact', 'Contact', 'Instagram, KakaoTalk, email')}
@@ -195,11 +288,11 @@ export function PersonSheet({
                 {[...history].reverse().map((m) => (
                   <li key={m.movedOn} className="flex items-center gap-3 text-[15px]">
                     <span className="flex-1 py-2.5">{ZONES[m.zone]}</span>
-                    <span className="tabular-nums text-[#6e6e73]">{formatDate(m.movedOn)}</span>
+                    <span className="tabular-nums text-[#6e6e73]">{monthName(m.movedOn)}</span>
                     {history.length > 1 && (
                       <button
                         type="button"
-                        aria-label={`Remove ${ZONES[m.zone]}, ${formatDate(m.movedOn)}`}
+                        aria-label={`Remove ${ZONES[m.zone]}, ${monthName(m.movedOn)}`}
                         onClick={() => actions.removeMove(person.id, m.movedOn)}
                         className="-mr-2 flex h-10 w-10 items-center justify-center text-[#86868b] hover:text-[#d70015]"
                       >
@@ -214,21 +307,19 @@ export function PersonSheet({
                   Add an earlier time
                 </summary>
                 <div className="space-y-3 pt-2">
-                  <input
-                    type="date"
-                    aria-label="Date"
-                    max={todayKey()}
-                    value={pastDate}
-                    onChange={(e) => setPastDate(e.target.value)}
-                    className={input}
+                  <MonthPicker
+                    label="Since"
+                    year={past[0]}
+                    month={past[1]}
+                    onChange={(y, m) => setPast([y, m])}
                   />
                   <Choices label="Distance then" options={zoneOptions} value={pastZone} onChange={setPastZone} />
                   <button
                     type="button"
-                    disabled={!pastDate || pastDate > todayKey()}
+                    disabled={!past[0] || !past[1]}
                     onClick={() => {
-                      actions.move(person.id, pastZone, pastDate)
-                      setPastDate('')
+                      actions.move(person.id, pastZone, `${past[0]}-${past[1]}-01`)
+                      setPast(['', ''])
                     }}
                     className="min-h-11 rounded-full bg-[#f0f0f3] px-5 text-[15px] font-medium disabled:text-[#86868b]"
                   >

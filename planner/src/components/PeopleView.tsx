@@ -11,7 +11,9 @@ import {
 } from '../hooks/usePeople'
 import { todayKey } from '../types/compass'
 import { MakePrivate } from './AuthForms'
-import { PeopleRoom, initials, shortName } from './PeopleRoom'
+import { PeopleRoom } from './PeopleRoom'
+import { PeopleStats } from './PeopleStats'
+import { PersonFace, shortName } from './PersonFace'
 import { Choices, PersonSheet, zoneOptions } from './PersonSheet'
 
 export function PeopleView() {
@@ -47,7 +49,7 @@ const monthLabel = (day: string) =>
 function People() {
   const actions = usePeople()
   const { people, history, zoneOn } = actions
-  const [tab, setTab] = useState<'room' | 'everyone'>('room')
+  const [tab, setTab] = useState<'room' | 'everyone' | 'stats'>('room')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [sheet, setSheet] = useState<string | 'new' | null>(null)
   const [query, setQuery] = useState('')
@@ -108,7 +110,7 @@ function People() {
       </header>
 
       <nav aria-label="People sections" className="mb-6 flex gap-7 border-b border-[#d2d2d7]">
-        {(['room', 'everyone'] as const).map((t) => (
+        {(['room', 'everyone', 'stats'] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -118,7 +120,7 @@ function People() {
               tab === t ? 'border-[#1d1d1f]' : 'border-transparent text-[#6e6e73]'
             }`}
           >
-            {t === 'room' ? 'My room' : 'Everyone'}
+            {{ room: 'My room', everyone: 'Everyone', stats: 'Stats' }[t]}
           </button>
         ))}
       </nav>
@@ -146,6 +148,7 @@ function People() {
           <div className="pt-3">
           <PeopleRoom
             placed={placed}
+            photos={actions.photos}
             selectedId={selectedId}
             locked={past}
             onSelect={setSelectedId}
@@ -160,7 +163,8 @@ function People() {
             {selected ? (
               <div className="rounded-[22px] bg-white px-5 py-4">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                  <PersonFace person={selected} photo={actions.photos[selected.id]} size={52} />
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-[19px] font-semibold">{selected.name}</p>
                     <p className="truncate text-[14px] text-[#6e6e73]">
                       {[kindOf(selected.kind).label, selected.howMet, selected.field]
@@ -276,6 +280,8 @@ function People() {
             )}
           </div>
         </>
+      ) : tab === 'stats' ? (
+        <PeopleStats actions={actions} onOpen={setSheet} />
       ) : (
         <>
           <label className="flex items-center gap-3 rounded-[16px] bg-white px-4 focus-within:shadow-[inset_0_0_0_2px_#0071e3]">
@@ -310,13 +316,7 @@ function People() {
                     onClick={() => setSheet(p.id)}
                     className="flex w-full items-center gap-4 px-5 py-3.5 text-left hover:bg-[#fafafc]"
                   >
-                    <span
-                      aria-hidden
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[14px] font-medium text-white"
-                      style={{ backgroundColor: kindOf(p.kind).color }}
-                    >
-                      {initials(p.name)}
-                    </span>
+                    <PersonFace person={p} photo={actions.photos[p.id]} size={44} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[17px]">{p.name}</span>
                       <span className="block truncate text-[14px] text-[#6e6e73]">

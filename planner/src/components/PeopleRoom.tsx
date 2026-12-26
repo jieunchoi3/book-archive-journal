@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { OUTSIDE, ZONES, kindOf, type Person } from '../hooks/usePeople'
+import { OUTSIDE, ZONES, type Person } from '../hooks/usePeople'
+import { PersonFace, shortName } from './PersonFace'
 
 /** Share of the room's half-width: where each ring ends, and where its people stand. */
 const EDGE = [0.46, 0.73, 1]
@@ -12,12 +13,14 @@ export interface Placed {
 
 export function PeopleRoom({
   placed,
+  photos,
   selectedId,
   locked,
   onSelect,
   onDrop,
 }: {
   placed: Placed[]
+  photos: Record<string, string>
   selectedId: string | null
   /** The past can be looked at, not dragged around. */
   locked: boolean
@@ -95,7 +98,7 @@ export function PeopleRoom({
           ring.reduce((s, p, i) => s + Math.sin(p.person.angle - i * step), 0),
           ring.reduce((s, p, i) => s + Math.cos(p.person.angle - i * step), 0),
         )
-        const size = Math.max(24, Math.min(44, Math.max(30, half * 0.15), radius * step - 14))
+        const size = Math.max(24, Math.min(56, Math.max(34, half * 0.17), radius * step - 14))
         return ring.map(({ person }, i) => {
           const held = drag?.id === person.id && drag.moved
           const angle = turn + i * step
@@ -140,19 +143,12 @@ export function PeopleRoom({
                 transform: `translate(${x}px, ${y}px)`,
               }}
             >
-              <span
-                className={`flex items-center justify-center rounded-full font-medium text-white ${
-                  selected ? 'ring-2 ring-[#1d1d1f] ring-offset-2' : ''
-                }`}
-                style={{
-                  width: size,
-                  height: size,
-                  fontSize: Math.max(11, size * 0.36),
-                  backgroundColor: kindOf(person.kind).color,
-                }}
-              >
-                {initials(person.name)}
-              </span>
+              <PersonFace
+                person={person}
+                photo={photos[person.id]}
+                size={size}
+                className={selected ? 'ring-2 ring-[#1d1d1f] ring-offset-2' : ''}
+              />
               <span className="mt-1 max-w-full truncate text-[12px] leading-tight text-[#1d1d1f]">
                 {shortName(person.name)}
               </span>
@@ -162,22 +158,4 @@ export function PeopleRoom({
       })}
     </div>
   )
-}
-
-export function shortName(name: string): string {
-  return name.replace(/\s*\(.*\)\s*$/, '').trim() || name
-}
-
-export function initials(name: string): string {
-  const clean = shortName(name)
-  if (/^[가-힣]/.test(clean)) {
-    const word = clean.split(/\s/)[0].replace(/님$/, '')
-    // 최지은 → 지은: the given name is easier to tell apart than the family name.
-    return word.length === 3 ? word.slice(1) : word.slice(0, 2)
-  }
-  return clean
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('')
 }
