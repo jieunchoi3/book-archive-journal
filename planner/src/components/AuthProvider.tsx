@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
+import { SignInForm } from './AuthForms'
 import { AuthContext, type AuthContextValue } from '../hooks/useAuth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [needsSignIn, setNeedsSignIn] = useState(false)
   const signingIn = useRef(false)
 
   useEffect(() => {
@@ -30,16 +32,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
 
+      if (event === 'SIGNED_OUT') {
+        setSession(null)
+        setNeedsSignIn(true)
+        return
+      }
       if (event !== 'INITIAL_SESSION' || signingIn.current) return
 
       const email = import.meta.env.VITE_APP_EMAIL
       const password = import.meta.env.VITE_APP_PASSWORD
       if (!email || !password) {
-        setError('Missing VITE_APP_EMAIL or VITE_APP_PASSWORD in planner/.env')
+        setNeedsSignIn(true)
         setLoading(false)
         return
       }
 
+      // Works only until a private password is set; after that this fails and asks to sign in.
       signingIn.current = true
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email,
@@ -49,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (signInError) {
         signingIn.current = false
-        setError(signInError.message)
+        setNeedsSignIn(true)
         setLoading(false)
       }
     })
@@ -74,6 +82,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       </div>
     )
   }
+
+  if (!value && needsSignIn && !error) return <SignInForm />
 
   if (error || !value) {
     return (

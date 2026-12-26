@@ -7,6 +7,7 @@ import {
   Compass,
   Mail,
   Sticker,
+  Users,
   Wallet,
 } from 'lucide-react'
 
@@ -14,6 +15,7 @@ export type AppView =
   | 'diary'
   | 'mailbox'
   | 'expenses'
+  | 'people'
   | 'taste'
   | 'snap'
   | 'monthly'
@@ -53,6 +55,13 @@ export function BottomNav({ active, onChange, badges }: BottomNavProps) {
           active={active === 'mailbox'}
           badge={badges?.mailbox}
           onClick={() => onChange('mailbox')}
+          light={transparent}
+        />
+        <NavButton
+          label="People"
+          icon={<Users size={20} />}
+          active={active === 'people'}
+          onClick={() => onChange('people')}
           light={transparent}
         />
         <NavButton

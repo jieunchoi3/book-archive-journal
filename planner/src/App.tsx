@@ -18,6 +18,7 @@ import { SnapView } from './components/SnapView'
 import { TasteStickerView } from './components/TasteStickerView'
 import { CompassView } from './components/CompassView'
 import { MailboxView } from './components/MailboxView'
+import { PeopleView } from './components/PeopleView'
 import { useMailbox } from './hooks/useMailbox'
 import { useMailboxNotifications } from './hooks/useMailboxNotifications'
 import { BottomNav, type AppView } from './components/BottomNav'
@@ -93,6 +94,8 @@ function AppContent() {
             setView('taste')
           }}
         />
+      ) : view === 'people' ? (
+        <PeopleView />
       ) : view === 'expenses' ? (
         <ExpenseView expenses={expenses} />
       ) : view === 'snap' ? (
