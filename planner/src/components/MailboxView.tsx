@@ -5,6 +5,7 @@ import { daysBetween, todayKey } from '../types/compass'
 import { isYearly } from '../lib/mailboxSchedule'
 import { MailboxComposeSheet, type ComposeMode } from './MailboxComposeSheet'
 import { MailboxBucketList } from './MailboxBucketList'
+import { MailboxMandalart } from './MailboxMandalart'
 import { MailboxOverview, MailboxQuestionLog, topicOf } from './MailboxOverview'
 import { MailboxLetterPage } from './MailboxLetterPage'
 import { MailboxQuestionPage } from './MailboxQuestionPage'
@@ -16,11 +17,12 @@ type Page =
   | { name: 'question'; id: string; queue?: string[]; total?: number }
   | { name: 'letter'; id: string }
 
-type Tab = 'yearly' | 'bucket' | 'questions' | 'letters'
+type Tab = 'yearly' | 'bucket' | 'mandalart' | 'questions' | 'letters'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'yearly', label: 'Yearly reflection' },
   { id: 'bucket', label: 'Bucket list' },
+  { id: 'mandalart', label: 'Mandalart' },
   { id: 'questions', label: 'Questions' },
   { id: 'letters', label: 'Letters' },
 ]
@@ -58,6 +60,7 @@ export function MailboxView({
   const waiting: Record<Tab, number> = {
     yearly: dueYearly.length,
     bucket: 0,
+    mandalart: 0,
     questions: mailbox.duePrompts.length - dueYearly.length,
     letters: dueLetters.length,
   }
@@ -84,7 +87,7 @@ export function MailboxView({
     <div className="mailbox-page min-h-screen px-5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] pt-6 sm:px-8 sm:pt-12">
       <div
         className={`mx-auto ${
-          page.name !== 'home' ? 'max-w-[680px]' : tab === 'yearly' && view === 'all' ? 'max-w-[1160px]' : 'max-w-[760px]'
+          page.name !== 'home' ? 'max-w-[680px]' : tab === 'mandalart' || (tab === 'yearly' && view === 'all') ? 'max-w-[1160px]' : 'max-w-[760px]'
         }`}
       >
         {mailbox.syncError && (
@@ -132,7 +135,7 @@ export function MailboxView({
                     One by one
                   </button>
                 )}
-              {tab !== 'bucket' && (
+              {tab !== 'bucket' && tab !== 'mandalart' && (
               <button
                 type="button"
                 onClick={() => setCompose(tab === 'letters' ? 'letter' : 'question')}
@@ -209,6 +212,7 @@ export function MailboxView({
             )}
 
             {tab === 'bucket' && <MailboxBucketList />}
+            {tab === 'mandalart' && <MailboxMandalart />}
 
             {tab === 'questions' && (
               <MailboxQuestionLog
