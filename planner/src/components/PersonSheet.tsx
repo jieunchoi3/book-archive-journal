@@ -70,6 +70,8 @@ export const zoneOptions = ZONES.map((label, id) => ({ id, label }))
 
 export function PersonSheet({
   person,
+  startName = '',
+  startZone = OUTSIDE,
   history,
   actions,
   onClose,
@@ -77,13 +79,15 @@ export function PersonSheet({
 }: {
   /** Missing when adding someone new. */
   person?: Person
+  startName?: string
+  startZone?: number
   history: Move[]
   actions: PeopleActions
   onClose: (addedId?: string) => void
   onOpenOther: (id: string) => void
 }) {
-  const [draft, setDraft] = useState<PersonDraft>(person ?? EMPTY)
-  const [zone, setZone] = useState(OUTSIDE)
+  const [draft, setDraft] = useState<PersonDraft>(person ?? { ...EMPTY, name: startName })
+  const [zone, setZone] = useState(startZone)
   const [nameMissing, setNameMissing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [met, setMet] = useState(() => (person ? person.metOn : EMPTY.metOn).split('-'))

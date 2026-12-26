@@ -11,6 +11,7 @@ import {
 } from '../hooks/usePeople'
 import { todayKey } from '../types/compass'
 import { MakePrivate } from './AuthForms'
+import { PeoplePicker, matches } from './PeoplePicker'
 import { PeopleRoom } from './PeopleRoom'
 import { PeopleStats } from './PeopleStats'
 import { PersonFace, shortName } from './PersonFace'
@@ -52,6 +53,10 @@ function People() {
   const [tab, setTab] = useState<'room' | 'everyone' | 'stats'>('room')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [sheet, setSheet] = useState<string | 'new' | null>(null)
+  /** Part of the room being filled from the picker. */
+  const [adding, setAdding] = useState<number | null>(null)
+  const [start, setStart] = useState<{ name: string; zone: number } | null>(null)
+  const [outsideQuery, setOutsideQuery] = useState('')
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<PersonKind | 'all'>('all')
   /** Months back from now; 0 is today. */
@@ -76,17 +81,14 @@ function People() {
   const byName = (a: { person: { name: string } }, b: { person: { name: string } }) =>
     a.person.name.localeCompare(b.person.name, 'ko')
   const outside = placed.filter((p) => p.zone === OUTSIDE).sort(byName)
+  const outsideFound = outside.filter((p) => matches(p.person, outsideQuery))
   const inside = placed.length - outside.length
 
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const found = people
     .map((person) => ({ person, zone: zoneOn(person.id, today) ?? OUTSIDE }))
     .filter(({ person: p }) => {
       if (kind !== 'all' && p.kind !== kind) return false
-      const all = [p.name, p.canHelp, p.field, p.place, p.howMet, p.contact, p.note, p.mbti]
-        .join(' ')
-        .toLowerCase()
-      return words.every((w) => all.includes(w))
+      return matches(p, query)
     })
     .sort((a, b) => a.zone - b.zone || byName(a, b))
 
@@ -102,7 +104,10 @@ function People() {
         <button
           type="button"
           aria-label="Add someone"
-          onClick={() => setSheet('new')}
+          onClick={() => {
+            setStart(null)
+            setSheet('new')
+          }}
           className="flex h-11 w-11 items-center justify-center rounded-full bg-white transition active:scale-95"
         >
           <Plus size={21} aria-hidden />
@@ -152,6 +157,7 @@ function People() {
             selectedId={selectedId}
             locked={past}
             onSelect={setSelectedId}
+            onAddTo={setAdding}
             onDrop={(id, zone, angle) => {
               actions.update(id, { angle })
               if (zone !== zoneOn(id, today)) actions.move(id, zone)
@@ -196,8 +202,8 @@ function People() {
                 {past
                   ? `Your room in ${monthLabel(day)}`
                   : inside === 0
-                    ? 'Your room is empty. Choose someone from outside to let them in.'
-                    : 'Drag people closer or further away. Every move is remembered.'}
+                    ? 'Your room is empty. Tap a circle to bring people in.'
+                    : 'Tap a circle to add people, or drag them closer or further away.'}
               </p>
             )}
 
@@ -244,8 +250,27 @@ function People() {
                 <h2 className="text-[20px] font-semibold tracking-[-0.015em]">
                   Outside <span className="font-normal text-[#6e6e73]">{outside.length}</span>
                 </h2>
+                {outside.length > 8 && (
+                  <label className="mt-3 flex items-center gap-3 rounded-[14px] bg-white px-4 focus-within:shadow-[inset_0_0_0_2px_#0071e3]">
+                    <Search size={17} className="shrink-0 text-[#6e6e73]" aria-hidden />
+                    <input
+                      type="search"
+                      value={outsideQuery}
+                      onChange={(e) => setOutsideQuery(e.target.value)}
+                      aria-label="Search outside"
+                      placeholder="Search outside"
+                      className="min-w-0 flex-1 bg-transparent py-3 text-[17px] !outline-none placeholder:text-[#6e6e73]"
+                    />
+                  </label>
+                )}
+                {outsideQuery.trim() && outsideFound.length === 0 && (
+                  <p className="mt-3 text-[15px] text-[#6e6e73]">Nobody outside matches.</p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {(showOutside ? outside : outside.slice(0, 18)).map(({ person }) => (
+                  {(showOutside || outsideQuery.trim()
+                    ? outsideFound
+                    : outsideFound.slice(0, 18)
+                  ).map(({ person }) => (
                     <button
                       key={person.id}
                       type="button"
@@ -266,7 +291,7 @@ function People() {
                       <span className="truncate">{shortName(person.name)}</span>
                     </button>
                   ))}
-                  {outside.length > 18 && (
+                  {outside.length > 18 && !outsideQuery.trim() && (
                     <button
                       type="button"
                       onClick={() => setShowOutside((v) => !v)}
@@ -333,10 +358,31 @@ function People() {
         </>
       )}
 
+      {adding !== null && (
+        <PeoplePicker
+          key={adding}
+          zone={adding}
+          people={people.map((person) => ({ person, zone: zoneOn(person.id, today) ?? OUTSIDE }))}
+          photos={actions.photos}
+          onClose={() => setAdding(null)}
+          onPick={(ids) => {
+            for (const id of ids) actions.move(id, adding)
+            setAdding(null)
+          }}
+          onAddNew={(name) => {
+            setStart({ name, zone: adding })
+            setAdding(null)
+            setSheet('new')
+          }}
+        />
+      )}
+
       {sheet && (sheet === 'new' || open) && (
         <PersonSheet
           key={sheet}
           person={open}
+          startName={start?.name}
+          startZone={start?.zone}
           history={open ? (history.get(open.id) ?? []) : []}
           actions={actions}
           onOpenOther={setSheet}

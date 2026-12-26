@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { OUTSIDE, ZONES, type Person } from '../hooks/usePeople'
 import { PersonFace, shortName } from './PersonFace'
 
@@ -18,6 +19,7 @@ export function PeopleRoom({
   locked,
   onSelect,
   onDrop,
+  onAddTo,
 }: {
   placed: Placed[]
   photos: Record<string, string>
@@ -26,6 +28,8 @@ export function PeopleRoom({
   locked: boolean
   onSelect: (id: string | null) => void
   onDrop: (id: string, zone: number, angle: number) => void
+  /** Tapping a ring, or its name, asks who to bring there. */
+  onAddTo: (zone: number) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [half, setHalf] = useState(300)
@@ -53,9 +57,15 @@ export function PeopleRoom({
   return (
     <div
       ref={box}
-      className="relative mx-auto aspect-square w-full max-w-[620px] select-none"
+      className={`relative mx-auto aspect-square w-full max-w-[620px] select-none ${
+        locked || selectedId ? '' : 'cursor-pointer'
+      }`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onSelect(null)
+        if (e.target !== e.currentTarget) return
+        const r = e.currentTarget.getBoundingClientRect()
+        const zone = zoneAt(e.clientX - r.left - half, e.clientY - r.top - half)
+        if (selectedId || locked || zone === OUTSIDE) onSelect(null)
+        else onAddTo(zone)
       }}
     >
       {[2, 1, 0].map((z) => (
@@ -71,14 +81,20 @@ export function PeopleRoom({
         />
       ))}
       {[0, 1, 2].map((z) => (
-        <span
+        <button
           key={z}
-          aria-hidden
-          className="pointer-events-none absolute left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f5f5f7] px-2 text-[12px] text-[#6e6e73]"
+          type="button"
+          disabled={locked}
+          aria-label={`Add people to ${ZONES[z]}`}
+          onClick={() => onAddTo(z)}
+          className="absolute left-1/2 z-10 flex min-h-11 -translate-x-1/2 -translate-y-1/2 items-center"
           style={{ top: `${50 - EDGE[z] * 50}%` }}
         >
-          {ZONES[z]}
-        </span>
+          <span className="flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[13px] text-[#1d1d1f] shadow-[0_0_0_1px_#e0e0e5]">
+            {ZONES[z]}
+            {!locked && <Plus size={13} className="text-[#0066cc]" aria-hidden />}
+          </span>
+        </button>
       ))}
       <span
         aria-hidden
