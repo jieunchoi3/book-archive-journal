@@ -16,7 +16,6 @@ export function PeopleRoom({
   placed,
   photos,
   selectedId,
-  locked,
   onSelect,
   onDrop,
   onAddTo,
@@ -24,8 +23,6 @@ export function PeopleRoom({
   placed: Placed[]
   photos: Record<string, string>
   selectedId: string | null
-  /** The past can be looked at, not dragged around. */
-  locked: boolean
   onSelect: (id: string | null) => void
   onDrop: (id: string, zone: number, angle: number) => void
   /** Tapping a ring, or its name, asks who to bring there. */
@@ -58,13 +55,13 @@ export function PeopleRoom({
     <div
       ref={box}
       className={`relative mx-auto aspect-square w-full max-w-[620px] select-none ${
-        locked || selectedId ? '' : 'cursor-pointer'
+        selectedId ? '' : 'cursor-pointer'
       }`}
       onClick={(e) => {
         if (e.target !== e.currentTarget) return
         const r = e.currentTarget.getBoundingClientRect()
         const zone = zoneAt(e.clientX - r.left - half, e.clientY - r.top - half)
-        if (selectedId || locked || zone === OUTSIDE) onSelect(null)
+        if (selectedId || zone === OUTSIDE) onSelect(null)
         else onAddTo(zone)
       }}
     >
@@ -84,7 +81,6 @@ export function PeopleRoom({
         <button
           key={z}
           type="button"
-          disabled={locked}
           aria-label={`Add people to ${ZONES[z]}`}
           onClick={() => onAddTo(z)}
           className="absolute left-1/2 z-10 flex min-h-11 -translate-x-1/2 -translate-y-1/2 items-center"
@@ -92,7 +88,7 @@ export function PeopleRoom({
         >
           <span className="flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[13px] text-[#1d1d1f] shadow-[0_0_0_1px_#e0e0e5]">
             {ZONES[z]}
-            {!locked && <Plus size={13} className="text-[#0066cc]" aria-hidden />}
+            <Plus size={13} className="text-[#0066cc]" aria-hidden />
           </span>
         </button>
       ))}
@@ -136,7 +132,7 @@ export function PeopleRoom({
                 setDrag({ id: person.id, ...at(e), moved: false })
               }}
               onPointerMove={(e) => {
-                if (drag?.id !== person.id || locked) return
+                if (drag?.id !== person.id) return
                 const p = at(e)
                 const moved = drag.moved || Math.hypot(p.x - drag.x, p.y - drag.y) > 6
                 if (moved) setDrag({ id: person.id, ...p, moved })
@@ -151,7 +147,7 @@ export function PeopleRoom({
               onPointerCancel={() => setDrag(null)}
               className={`absolute left-1/2 top-1/2 flex touch-none flex-col items-center ${
                 held ? 'z-20 cursor-grabbing' : 'transition-transform duration-500 ease-out'
-              } ${locked ? '' : 'cursor-grab'} motion-reduce:transition-none`}
+              } ${'cursor-grab'} motion-reduce:transition-none`}
               style={{
                 width: Math.max(size + 20, 52),
                 marginLeft: -Math.max(size + 20, 52) / 2,

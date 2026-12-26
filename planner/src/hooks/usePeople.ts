@@ -26,6 +26,8 @@ export interface Person {
   canHelp: string
   note: string
   mbti: string
+  /** Compatibility from 1 to 10, or null when not rated. */
+  rating: number | null
   /** "YYYY-MM", or empty when unknown. */
   metOn: string
   photoPath: string | null
@@ -52,6 +54,7 @@ type PersonRow = {
   can_help: string
   note: string
   mbti: string
+  rating: number | null
   met_on: string | null
   photo_path: string | null
   angle: number
@@ -101,6 +104,7 @@ export function usePeople() {
       canHelp: r.can_help,
       note: r.note,
       mbti: r.mbti,
+      rating: r.rating ?? null,
       metOn: r.met_on?.slice(0, 7) ?? '',
       photoPath: r.photo_path,
       angle: r.angle,
@@ -180,6 +184,7 @@ export function usePeople() {
             can_help: person.canHelp,
             note: person.note,
             mbti: person.mbti,
+            rating: person.rating,
             met_on: person.metOn ? `${person.metOn}-01` : null,
             photo_path: person.photoPath,
             angle: person.angle,
@@ -224,8 +229,35 @@ export function usePeople() {
     [queue, userId],
   )
 
+  const history = useMemo(() => {
+    const out = new Map<string, Move[]>()
+    for (const m of [...moves].sort((a, b) => a.movedOn.localeCompare(b.movedOn)))
+      out.set(m.personId, [...(out.get(m.personId) ?? []), m])
+    return out
+  }, [moves])
+
+  /**
+   * Sets where someone stood in a month ("YYYY-MM"). Later months follow along
+   * until the next month with a move of its own.
+   */
+  const moveIn = useCallback(
+    (personId: string, zone: number, month: string) => {
+      const today = todayKey()
+      const on = month >= today.slice(0, 7) ? today : `${month}-01`
+      const all = history.get(personId) ?? []
+      move(personId, zone, on)
+      if (on === today) return
+      for (const m of all)
+        if (m.movedOn.startsWith(month) && m.movedOn !== on) removeMove(personId, m.movedOn)
+      // Everyone gets an "Outside" when added. It is not a choice, so it must not end this move.
+      const first = all.find((m) => !m.movedOn.startsWith(month))
+      if (first && first.movedOn > on && first.zone === OUTSIDE) removeMove(personId, first.movedOn)
+    },
+    [history, move, removeMove],
+  )
+
   const add = useCallback(
-    (draft: PersonDraft, zone: number): string => {
+    (draft: PersonDraft, zone: number, month = todayKey().slice(0, 7)): string => {
       const id = crypto.randomUUID()
       savePerson({
         ...draft,
@@ -234,10 +266,10 @@ export function usePeople() {
         angle: Math.random() * Math.PI * 2,
         createdAt: new Date().toISOString(),
       })
-      move(id, zone)
+      moveIn(id, zone, month)
       return id
     },
-    [move, savePerson],
+    [moveIn, savePerson],
   )
 
   const update = useCallback(
@@ -288,13 +320,6 @@ export function usePeople() {
     [queue, userId],
   )
 
-  const history = useMemo(() => {
-    const out = new Map<string, Move[]>()
-    for (const m of [...moves].sort((a, b) => a.movedOn.localeCompare(b.movedOn)))
-      out.set(m.personId, [...(out.get(m.personId) ?? []), m])
-    return out
-  }, [moves])
-
   /** Zone on a day, or null when you had not met yet. */
   const zoneOn = useCallback(
     (personId: string, day: string): number | null => {
@@ -321,6 +346,7 @@ export function usePeople() {
     add,
     update,
     move,
+    moveIn,
     removeMove,
     setPhoto,
     remove,

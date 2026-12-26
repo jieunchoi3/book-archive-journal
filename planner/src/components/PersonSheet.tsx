@@ -15,6 +15,7 @@ import { squarePhoto } from '../lib/squarePhoto'
 import { MonthPicker, monthName } from './MonthPicker'
 import { PickMany, splitList } from './PickMany'
 import { PersonFace, shortName } from './PersonFace'
+import { Rating } from './Rating'
 import { ConfirmDialog, Sheet, primaryButton } from './mailboxUi'
 
 const input =
@@ -30,6 +31,7 @@ const EMPTY: PersonDraft = {
   canHelp: '',
   note: '',
   mbti: '',
+  rating: null,
   metOn: todayKey().slice(0, 7),
 }
 
@@ -72,6 +74,7 @@ export function PersonSheet({
   person,
   startName = '',
   startZone = OUTSIDE,
+  startMonth = EMPTY.metOn,
   history,
   actions,
   onClose,
@@ -81,6 +84,8 @@ export function PersonSheet({
   person?: Person
   startName?: string
   startZone?: number
+  /** The month they are being placed in, "YYYY-MM". */
+  startMonth?: string
   history: Move[]
   actions: PeopleActions
   onClose: (addedId?: string) => void
@@ -90,7 +95,7 @@ export function PersonSheet({
   const [zone, setZone] = useState(startZone)
   const [nameMissing, setNameMissing] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [met, setMet] = useState(() => (person ? person.metOn : EMPTY.metOn).split('-'))
+  const [met, setMet] = useState(() => (person ? person.metOn : startMonth).split('-'))
   const [metMissing, setMetMissing] = useState(false)
   const [past, setPast] = useState(['', ''])
   /** undefined: unchanged; null: taken away. */
@@ -145,11 +150,11 @@ export function PersonSheet({
       return
     }
     const next = { ...draft, name, metOn: y && m ? `${y}-${m}` : '' }
-    const id = person ? person.id : actions.add(next, zone)
+    const id = person ? person.id : actions.add(next, zone, startMonth)
     // Only what this form edits: the photo and the place in the room are kept elsewhere.
     if (person) {
-      const { kind, contact, howMet, field, place, canHelp, note, mbti, metOn } = next
-      actions.update(id, { name, kind, contact, howMet, field, place, canHelp, note, mbti, metOn })
+      const { kind, contact, howMet, field, place, canHelp, note, mbti, rating, metOn } = next
+      actions.update(id, { name, kind, contact, howMet, field, place, canHelp, note, mbti, rating, metOn })
     }
     if (photo !== undefined) actions.setPhoto(id, photo)
     onClose(person ? undefined : id)
@@ -168,7 +173,7 @@ export function PersonSheet({
     ? undefined
     : actions.people.find((p) => [p.name, shortName(p.name)].some((n) => n.toLowerCase() === typed))
 
-  const text = (key: keyof PersonDraft, label: string, hint = '') => (
+  const text = (key: Exclude<keyof PersonDraft, 'rating'>, label: string, hint = '') => (
     <label className="block text-[14px] text-[#6e6e73]">
       {label}
       <input
@@ -187,7 +192,7 @@ export function PersonSheet({
     return (
       <ConfirmDialog
         title={`Delete ${person.name}?`}
-        message="Their details and history go too. This can’t be undone."
+        message="They disappear from every month, past ones too. To keep the past, move them to Outside instead."
         action="Delete"
         onCancel={() => setDeleting(false)}
         onConfirm={() => {
@@ -316,7 +321,9 @@ export function PersonSheet({
           />
           {!person && (
             <div>
-              <p className="mb-2 text-[14px] text-[#6e6e73]">Where are they now?</p>
+              <p className="mb-2 text-[14px] text-[#6e6e73]">{startMonth === EMPTY.metOn
+                  ? 'Where are they now?'
+                  : `Where were they in ${monthName(startMonth)}?`}</p>
               <Choices label="Distance" options={zoneOptions} value={zone} onChange={setZone} />
             </div>
           )}
@@ -336,6 +343,11 @@ export function PersonSheet({
               </p>
             )}
           </div>
+          <Rating
+            label="Compatibility"
+            value={draft.rating}
+            onChange={(rating) => set({ rating })}
+          />
           {text('canHelp', 'What could they help with, or you help them with?')}
           <div className="grid gap-4 sm:grid-cols-2">
             {text('contact', 'Contact', 'Instagram, KakaoTalk, email')}
@@ -420,7 +432,7 @@ export function PersonSheet({
                     type="button"
                     disabled={!past[0] || !past[1]}
                     onClick={() => {
-                      actions.move(person.id, pastZone, `${past[0]}-${past[1]}-01`)
+                      actions.moveIn(person.id, pastZone, `${past[0]}-${past[1]}`)
                       setPast(['', ''])
                     }}
                     className="min-h-11 rounded-full bg-[#f0f0f3] px-5 text-[15px] font-medium disabled:text-[#86868b]"
