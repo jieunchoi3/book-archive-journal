@@ -157,6 +157,16 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
+/** The bulk save drops a photo it cannot upload; this reports it, so the editor can too. */
+export async function uploadTasteStickerPhoto(
+  userId: string,
+  stickerId: string,
+  imageDataUrl: string,
+): Promise<boolean> {
+  if (!isTasteDataUrl(imageDataUrl)) return true
+  return Boolean(await tryUploadDataUrl(stickerImagePath(userId, stickerId), imageDataUrl))
+}
+
 /** Upload inline images and return a lean store safe for jsonb sync. */
 export async function prepareTasteStoreForCloud(
   userId: string,

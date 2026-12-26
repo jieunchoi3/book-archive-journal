@@ -15,7 +15,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react'
-import { useTasteStickers } from '../hooks/useTasteStickers'
+import { SAVE_FAILED, useTasteStickers, type TasteStickerInput } from '../hooks/useTasteStickers'
 import { useTasteBest } from '../hooks/useTasteBest'
 import { TasteTournament } from './TasteTournament'
 import { ColourPolaroidEditor } from './ColourPolaroidEditor'
@@ -96,6 +96,34 @@ export function TasteStickerView({ initialBestYear }: { initialBestYear?: number
     return p?.overallWinner ? 'overall' : p?.categoryWinner ? 'category' : undefined
   }
   const filterName = taste.categories.find((c) => c.id === taste.kindFilter)?.name
+
+  /** The card from a failed save, so trying again updates it instead of adding a second one. */
+  const unsavedId = useRef<string | null>(null)
+  const addSession = useRef(0)
+  const closeAdd = () => {
+    unsavedId.current = null
+    addSession.current += 1
+    setShowAdd(false)
+  }
+
+  const createSticker = async (input: TasteStickerInput) => {
+    const session = addSession.current
+    const kept = unsavedId.current ? taste.getSticker(unsavedId.current) : undefined
+    if (kept) taste.updateSticker(kept.id, input)
+    const created = kept ? taste.getSticker(kept.id) : taste.addSticker(input)
+    if (!created) throw new Error('Nothing to save')
+    unsavedId.current = created.id
+    await taste.saveNow(created.id)
+    // Closed while saving: leave whatever is open now alone.
+    if (session !== addSession.current) return
+    closeAdd()
+    if (!hasTasteDate(created.dateKey)) {
+      taste.setBrowseMode('atlas')
+    } else if (taste.browseMode === 'month') {
+      const [y, m] = created.dateKey.split('-').map(Number)
+      if (y && m) taste.setViewMonth(y, m - 1)
+    }
+  }
 
   const exitSelectMode = useCallback(() => {
     setSelectMode(false)
@@ -476,19 +504,8 @@ export function TasteStickerView({ initialBestYear }: { initialBestYear?: number
         <ColourPolaroidEditor
           mode="create"
           category={activeCategoryForAdd}
-          onClose={() => setShowAdd(false)}
-          onSave={async (input) => {
-            const created = taste.addSticker(input)
-            if (created) {
-              setShowAdd(false)
-              if (!hasTasteDate(created.dateKey)) {
-                taste.setBrowseMode('atlas')
-              } else if (taste.browseMode === 'month') {
-                const [y, m] = created.dateKey.split('-').map(Number)
-                if (y && m) taste.setViewMonth(y, m - 1)
-              }
-            }
-          }}
+          onClose={closeAdd}
+          onSave={createSticker}
         />
       )}
 
@@ -512,19 +529,8 @@ export function TasteStickerView({ initialBestYear }: { initialBestYear?: number
               ? taste.subFilter
               : undefined
           }
-          onClose={() => setShowAdd(false)}
-          onSave={async (input) => {
-            const created = taste.addSticker(input)
-            if (created) {
-              setShowAdd(false)
-              if (!hasTasteDate(created.dateKey)) {
-                taste.setBrowseMode('atlas')
-              } else if (taste.browseMode === 'month') {
-                const [y, m] = created.dateKey.split('-').map(Number)
-                if (y && m) taste.setViewMonth(y, m - 1)
-              }
-            }
-          }}
+          onClose={closeAdd}
+          onSave={createSticker}
         />
       )}
 
@@ -535,8 +541,10 @@ export function TasteStickerView({ initialBestYear }: { initialBestYear?: number
           sticker={selected}
           onClose={() => setSelected(null)}
           onSave={async (input) => {
-            taste.updateSticker(selected.id, input)
-            setSelected(null)
+            const { id } = selected
+            taste.updateSticker(id, input)
+            await taste.saveNow(id)
+            setSelected((now) => (now?.id === id ? null : now))
           }}
           onDelete={() => {
             taste.deleteSticker(selected.id)
@@ -565,8 +573,10 @@ export function TasteStickerView({ initialBestYear }: { initialBestYear?: number
             )
           }}
           onSave={async (input) => {
-            taste.updateSticker(selected.id, input)
-            setSelected(null)
+            const { id } = selected
+            taste.updateSticker(id, input)
+            await taste.saveNow(id)
+            setSelected((now) => (now?.id === id ? null : now))
           }}
           onDelete={() => {
             taste.deleteSticker(selected.id)
@@ -1643,6 +1653,8 @@ function PolaroidEditor({
   const [imageDataUrl, setImageDataUrl] = useState(sticker?.imageDataUrl ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [titleMissing, setTitleMissing] = useState(false)
+  const titleRef = useRef<HTMLInputElement>(null)
 
   // Keep create-form category in sync with the filter tab the user added from.
   useEffect(() => {
@@ -1706,8 +1718,11 @@ function PolaroidEditor({
   }, [applyImage])
 
   const submit = async () => {
+    setError(null)
     if (!title.trim()) {
-      setError('Add a title.')
+      setTitleMissing(true)
+      titleRef.current?.focus({ preventScroll: true })
+      titleRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
       return
     }
     const trimmedLink = link.trim()
@@ -1735,6 +1750,8 @@ function PolaroidEditor({
         dateKey: noDate ? '' : dateKey,
         imageDataUrl,
       })
+    } catch {
+      setError(SAVE_FAILED)
     } finally {
       setBusy(false)
     }
@@ -1876,15 +1893,31 @@ function PolaroidEditor({
             </div>
           )}
 
-          <Field label="Title">
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Doja Cat — Woman"
-              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2.5 text-[14px] outline-none focus:border-[#3a2010]/30"
-              autoFocus
-            />
-          </Field>
+          <div>
+            <Field label="Title (required)">
+              <input
+                ref={titleRef}
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value)
+                  if (e.target.value.trim()) setTitleMissing(false)
+                }}
+                placeholder="e.g. Doja Cat — Woman"
+                aria-required
+                aria-invalid={titleMissing}
+                aria-describedby={titleMissing ? 'taste-title-error' : undefined}
+                className={`w-full rounded-xl border bg-white px-3 py-2.5 text-[14px] outline-none ${
+                  titleMissing ? 'border-[#D70015]' : 'border-black/10 focus:border-[#3a2010]/30'
+                }`}
+                autoFocus
+              />
+            </Field>
+            {titleMissing && (
+              <p id="taste-title-error" role="alert" className="mt-1.5 text-[13px] text-[#D70015]">
+                제목을 입력해줘
+              </p>
+            )}
+          </div>
 
           <Field label="Subtitle (optional)">
             <input
@@ -1949,11 +1982,15 @@ function PolaroidEditor({
             </label>
           </div>
 
-          {error && <p className="text-[12px] text-[#FF3B30]">{error}</p>}
+          {error && (
+            <p role="alert" className="text-[13px] leading-snug text-[#D70015]">
+              {error}
+            </p>
+          )}
 
           <button
             type="button"
-            disabled={busy || !title.trim()}
+            disabled={busy}
             onClick={() => void submit()}
             className="w-full rounded-2xl bg-[#3a2010] py-3 text-[14px] font-semibold text-[#fffac0] disabled:opacity-40"
           >

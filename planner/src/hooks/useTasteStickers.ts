@@ -32,9 +32,13 @@ import {
   syncTasteManual,
   syncTasteStoreWithCloud,
 } from '../lib/tasteStorage'
-import { ensureTasteStoreHydrated } from '../lib/tasteMedia'
+import { ensureTasteStoreHydrated, uploadTasteStickerPhoto } from '../lib/tasteMedia'
+import { isSupabaseConfigured } from '../lib/supabase'
 import { generateId, getTodayKey } from '../lib/weekUtils'
 import { useAuth } from './useAuth'
+
+export const SAVE_FAILED =
+  '저장하지 못했어. 적은 내용은 그대로 있으니까, 인터넷 연결을 확인하고 다시 눌러줘.'
 
 export type TasteBrowseMode = 'month' | 'atlas'
 
@@ -89,6 +93,9 @@ export interface TasteActions {
   monthCount: number
   addSticker: (input: TasteStickerInput) => TasteSticker | null
   updateSticker: (id: string, patch: TasteStickerPatch) => void
+  getSticker: (id: string) => TasteSticker | undefined
+  /** Saves now instead of in the background; rejects if this sticker did not reach storage. */
+  saveNow: (id: string) => Promise<void>
   deleteSticker: (id: string) => void
   deleteStickers: (ids: string[]) => void
   updateStickersCategory: (ids: string[], categoryId: string, subcategoryId?: string) => void
@@ -517,6 +524,43 @@ export function useTasteStickers(): TasteActions {
     [updateStore],
   )
 
+  const getSticker = useCallback(
+    (id: string) => storeRef.current.stickers.find((s) => s.id === id),
+    [],
+  )
+
+  const saveNow = useCallback(
+    async (id: string) => {
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current)
+        saveTimer.current = null
+      }
+      const save = async () => {
+        const photo = getSticker(id)?.imageDataUrl
+        if (isSupabaseConfigured && photo && !(await uploadTasteStickerPhoto(userId, id, photo)))
+          throw new Error('Could not upload the photo')
+        await saveTasteStore(userId, storeRef.current)
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          save(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Saving took too long')), 30_000)
+          }),
+        ])
+        setSyncError(null)
+      } catch (e) {
+        console.error('[taste] save failed', e)
+        setSyncError(e instanceof Error ? e.message : 'Could not save taste data to Supabase')
+        throw e
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+    [getSticker, userId],
+  )
+
   const deleteSticker = useCallback(
     (id: string) => {
       updateStore((prev) => markTasteStickersDeleted(prev, [id]), { immediate: true })
@@ -845,6 +889,8 @@ export function useTasteStickers(): TasteActions {
     monthCount,
     addSticker,
     updateSticker,
+    getSticker,
+    saveNow,
     deleteSticker,
     deleteStickers,
     updateStickersCategory,

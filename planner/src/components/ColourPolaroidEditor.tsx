@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Trash2, X } from 'lucide-react'
+import { SAVE_FAILED } from '../hooks/useTasteStickers'
 import type { TasteCategory, TasteSticker } from '../types/taste'
 import { hasTasteDate, normalizeHexColor, tasteTagLabel } from '../types/taste'
 import { getTodayKey } from '../lib/weekUtils'
@@ -59,6 +60,8 @@ export function ColourPolaroidEditor({
         dateKey: noDate ? '' : dateKey,
         colorHex: hex,
       })
+    } catch {
+      setError(SAVE_FAILED)
     } finally {
       setBusy(false)
     }
@@ -156,7 +159,11 @@ export function ColourPolaroidEditor({
             </label>
           </div>
 
-          {error && <p className="text-[12px] text-[#FF3B30]">{error}</p>}
+          {error && (
+            <p role="alert" className="text-[13px] leading-snug text-[#D70015]">
+              {error}
+            </p>
+          )}
 
           <button
             type="button"
