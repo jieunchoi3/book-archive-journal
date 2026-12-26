@@ -1,5 +1,5 @@
 /** Crops to a square and shrinks it. Portraits keep more of the top, where the face usually is. */
-export async function squarePhoto(file: File, edge = 480): Promise<string> {
+export async function squarePhoto(file: Blob, edge = 480): Promise<string> {
   const url = URL.createObjectURL(file)
   try {
     const img = new Image()

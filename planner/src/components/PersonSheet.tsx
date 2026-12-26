@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Camera, X } from 'lucide-react'
 import {
   KINDS,
@@ -95,8 +95,40 @@ export function PersonSheet({
   const [past, setPast] = useState(['', ''])
   /** undefined: unchanged; null: taken away. */
   const [photo, setPhoto] = useState<string | null | undefined>(undefined)
-  const [photoError, setPhotoError] = useState(false)
+  const [photoError, setPhotoError] = useState('')
   const file = useRef<HTMLInputElement>(null)
+
+  const takePhoto = (chosen: Blob) => {
+    setPhotoError('')
+    squarePhoto(chosen).then(setPhoto, () =>
+      setPhotoError('Couldn’t read that photo. Try another one.'),
+    )
+  }
+  // ⌘V anywhere on the form. Text pasted into a field is left alone.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const image = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
+      if (!image) return
+      const typing = (e.target as Element | null)?.closest?.('input, textarea')
+      if (typing && e.clipboardData?.getData('text/plain')) return
+      e.preventDefault()
+      takePhoto(image)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+  const pastePhoto = async () => {
+    setPhotoError('')
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'))
+        if (type) return takePhoto(await item.getType(type))
+      }
+      setPhotoError('No picture copied yet. Copy one, then paste.')
+    } catch {
+      setPhotoError('Couldn’t open the clipboard. Allow pasting, or press ⌘V.')
+    }
+  }
   const [pastZone, setPastZone] = useState(1)
   const set = (patch: Partial<PersonDraft>) => setDraft((d) => ({ ...d, ...patch }))
 
@@ -207,6 +239,13 @@ export function PersonSheet({
               >
                 {shownPhoto ? 'Change photo' : 'Add photo'}
               </button>
+              <button
+                type="button"
+                onClick={() => void pastePhoto()}
+                className="block min-h-10 text-[#0066cc]"
+              >
+                Paste photo
+              </button>
               {shownPhoto && (
                 <button
                   type="button"
@@ -218,7 +257,7 @@ export function PersonSheet({
               )}
               {photoError && (
                 <p role="alert" className="text-[#d70015]">
-                  Couldn’t read that photo. Try another one.
+                  {photoError}
                 </p>
               )}
             </div>
@@ -232,8 +271,7 @@ export function PersonSheet({
                 const chosen = e.target.files?.[0]
                 e.target.value = ''
                 if (!chosen) return
-                setPhotoError(false)
-                squarePhoto(chosen).then(setPhoto, () => setPhotoError(true))
+                takePhoto(chosen)
               }}
             />
           </div>
