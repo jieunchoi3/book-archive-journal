@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import { Pencil } from 'lucide-react'
 import type { MailboxActions } from '../hooks/useMailbox'
 import type { MailboxLetter, MailboxPrompt } from '../types/mailbox'
 import { todayKey } from '../types/compass'
 import { NEVER_DUE, NO_REPEAT_DAYS, cadenceLabel, isYearly } from '../lib/mailboxSchedule'
 import { readDraft, writeDraft } from '../lib/mailboxDraft'
 import { MailboxBest } from './MailboxBest'
-import { MOODS, formatDate } from './mailboxUi'
+import { ConfirmDialog, MOODS, formatDate } from './mailboxUi'
 
 const yearOf = (l: MailboxLetter) => l.writtenOn.slice(0, 4)
 
@@ -19,13 +20,15 @@ interface Props {
   /** null = every topic */
   topic: string | null
   onTopicChange: (topic: string | null) => void
+  onlyEmpty: boolean
+  onOnlyEmptyChange: (only: boolean) => void
 }
 
 /** Heading for the questions she wrote herself. */
 export const OWN_TOPIC = 'My questions'
 export const topicOf = (p: MailboxPrompt) => p.section || OWN_TOPIC
 
-export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBest, topic, onTopicChange }: Props) {
+export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBest, topic, onTopicChange, onlyEmpty, onOnlyEmptyChange }: Props) {
   const today = todayKey()
   const thisYear = today.slice(0, 4)
   const everyPrompt = mailbox.prompts
@@ -36,9 +39,11 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBes
   const prompts = active ? everyPrompt.filter((p) => topicOf(p) === active) : everyPrompt
   const isAnswered = (p: MailboxPrompt) =>
     mailbox.answersForPrompt(p.id).some((a) => yearOf(a) === view)
+  const filtering = onlyEmpty && view !== 'all'
   const groups = topics
     .filter((t) => !active || t === active)
     .map((t) => ({ topic: t, items: prompts.filter((p) => topicOf(p) === t) }))
+    .filter((g) => !filtering || g.items.some((p) => !isAnswered(p)))
   const ids = new Set(everyPrompt.map((p) => p.id))
   const years = [
     ...new Set([
@@ -71,9 +76,16 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBes
           ))}
         </div>
         {view !== 'all' && (
-          <p className="text-[15px] tabular-nums text-[#6e6e73]">
-            {answered} of {prompts.length} answered
-          </p>
+          <div className="flex items-center gap-4">
+            <p className="text-[15px] tabular-nums text-[#6e6e73]">
+              {answered} of {prompts.length} answered
+            </p>
+            <EmptyFilter
+              count={prompts.length - answered}
+              on={onlyEmpty}
+              onChange={onOnlyEmptyChange}
+            />
+          </div>
         )}
       </div>
 
@@ -103,6 +115,11 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBes
         </div>
       )}
 
+      {filtering && groups.length === 0 && (
+        <p className="py-10 text-center text-[17px] text-[#6e6e73]">
+          You’ve answered every question here.
+        </p>
+      )}
       {groups.map((group) => (
       <div key={group.topic} className="mb-9">
       {topics.length > 1 && (
@@ -121,12 +138,14 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBes
         <ol className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
           {group.items.map((p, i) => {
             const answers = mailbox.answersForPrompt(p.id).filter((a) => yearOf(a) === view)
+            // Numbers stay the same while filtering.
+            if (filtering && answers.length > 0) return null
             const askAgain = view === thisYear && p.nextDueOn <= today
             return (
               <li key={`${p.id}-${view}`} className="flex gap-3 px-5 py-4 sm:gap-5 sm:px-7 sm:py-5">
                 <Number n={i + 1} />
                 <div className="min-w-0 flex-1">
-                  <Question prompt={p} onOpen={onOpen} />
+                  <Question mailbox={mailbox} prompt={p} onOpen={onOpen} />
                   {answers.map((a) => (
                     <EditableAnswer
                       key={a.id}
@@ -165,14 +184,20 @@ export function MailboxOverview({ mailbox, view, onViewChange, onOpen, onOpenBes
 export function MailboxQuestionLog({
   mailbox,
   onOpen,
+  onlyEmpty,
+  onOnlyEmptyChange,
 }: {
   mailbox: MailboxActions
   onOpen: (promptId: string) => void
+  onlyEmpty: boolean
+  onOnlyEmptyChange: (only: boolean) => void
 }) {
   const [text, setText] = useState('')
   const prompts = mailbox.prompts
     .filter((p) => p.isActive && !isYearly(p))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const empty = prompts.filter((p) => mailbox.answersForPrompt(p.id).length === 0)
+  const shown = onlyEmpty ? empty : prompts
 
   return (
     <section className="mb-12" aria-label="Questions">
@@ -209,13 +234,22 @@ export function MailboxQuestionLog({
         )}
       </form>
 
-      {prompts.length === 0 ? (
+      {(empty.length > 0 || onlyEmpty) && (
+        <div className="mb-4 flex justify-end">
+          <EmptyFilter count={empty.length} on={onlyEmpty} onChange={onOnlyEmptyChange} />
+        </div>
+      )}
+      {prompts.length > 0 && shown.length === 0 ? (
+        <p className="py-10 text-center text-[17px] text-[#6e6e73]">
+          You’ve answered every question here.
+        </p>
+      ) : prompts.length === 0 ? (
         <p className="px-5 text-[16px] text-[#6e6e73] sm:px-7">
           Questions you add here stay out of your yearly reflection.
         </p>
       ) : (
         <ul className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
-          {prompts.map((p) => (
+          {shown.map((p) => (
             <LogItem key={p.id} mailbox={mailbox} prompt={p} onOpen={onOpen} />
           ))}
         </ul>
@@ -242,7 +276,7 @@ function LogItem({
 
   return (
     <li className="px-5 py-4 sm:px-7 sm:py-5">
-      <Question prompt={prompt} onOpen={onOpen} />
+      <Question mailbox={mailbox} prompt={prompt} onOpen={onOpen} />
       {writing && (
         <AnswerField
           label={prompt.body}
@@ -292,20 +326,135 @@ function Number({ n }: { n: number }) {
   )
 }
 
-function Question({ prompt, onOpen }: { prompt: MailboxPrompt; onOpen: (id: string) => void }) {
+function EmptyFilter({
+  count,
+  on,
+  onChange,
+}: {
+  count: number
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  if (count === 0 && !on) return null
   return (
     <button
       type="button"
-      onClick={() => onOpen(prompt.id)}
-      className="block text-left text-[17px] font-semibold leading-[1.45] hover:text-[#0066cc]"
+      aria-pressed={on}
+      onClick={() => onChange(!on)}
+      className={`min-h-10 shrink-0 rounded-full px-4 text-[15px] tabular-nums transition-colors ${
+        on ? 'bg-[#1d1d1f] text-white' : 'bg-white text-[#1d1d1f]'
+      }`}
     >
-      {prompt.body}
-      {!isYearly(prompt) && prompt.cadenceDays !== NO_REPEAT_DAYS && (
-        <span className="ml-2 text-[14px] font-normal text-[#6e6e73]">
-          {cadenceLabel(prompt.cadenceDays)}
-        </span>
-      )}
+      Unanswered {count}
     </button>
+  )
+}
+
+/** The question itself: opens its page, and can be reworded or deleted in place. */
+function Question({
+  mailbox,
+  prompt,
+  onOpen,
+}: {
+  mailbox: MailboxActions
+  prompt: MailboxPrompt
+  onOpen: (id: string) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const count = mailbox.answersForPrompt(prompt.id).length
+  const save = () => {
+    const body = draft?.trim()
+    if (!body) return
+    if (body !== prompt.body) mailbox.updateQuestion(prompt.id, { body })
+    setDraft(null)
+  }
+
+  if (draft === null)
+    return (
+      <div className="flex items-start gap-2">
+        <button
+          type="button"
+          onClick={() => onOpen(prompt.id)}
+          className="block min-w-0 flex-1 text-left text-[17px] font-semibold leading-[1.45] hover:text-[#0066cc]"
+        >
+          {prompt.body}
+          {!isYearly(prompt) && prompt.cadenceDays !== NO_REPEAT_DAYS && (
+            <span className="ml-2 text-[14px] font-normal text-[#6e6e73]">
+              {cadenceLabel(prompt.cadenceDays)}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          aria-label={`Edit question: ${prompt.body}`}
+          title="Edit question"
+          onClick={() => setDraft(prompt.body)}
+          className="-my-2.5 -mr-3 flex h-11 w-11 shrink-0 items-center justify-center text-[#86868b] hover:text-[#1d1d1f]"
+        >
+          <Pencil size={15} aria-hidden />
+        </button>
+      </div>
+    )
+
+  return (
+    <div>
+      <textarea
+        autoFocus
+        rows={1}
+        aria-label="Edit question"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value.replace(/\n/g, ' '))}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            save()
+          }
+          if (e.key === 'Escape') setDraft(null)
+        }}
+        className="block w-full resize-none rounded-2xl bg-[#f5f5f7] p-3 text-[17px] font-semibold leading-[1.45] outline-none [field-sizing:content]"
+      />
+      <div className="mt-1 flex gap-6 text-[15px]">
+        <button
+          type="button"
+          disabled={!draft.trim()}
+          onClick={save}
+          className="min-h-11 text-[#0066cc] disabled:opacity-40"
+        >
+          Save
+        </button>
+        <button type="button" onClick={() => setDraft(null)} className="min-h-11 text-[#6e6e73]">
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => setDeleting(true)}
+          className="ml-auto min-h-11 text-[#d70015]"
+        >
+          Delete question
+        </button>
+      </div>
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this question?"
+          message={
+            count
+              ? `Its ${count} ${count === 1 ? 'answer' : 'answers'} will be deleted too. This can’t be undone.`
+              : 'This can’t be undone.'
+          }
+          action="Delete question"
+          onCancel={() => setDeleting(false)}
+          onConfirm={() => {
+            setDeleting(false)
+            void mailbox
+              .deletePrompt(prompt.id)
+              .then(() => writeDraft(prompt.id, ''))
+              .catch(() => {})
+          }}
+        />
+      )}
+    </div>
   )
 }
 
@@ -446,7 +595,7 @@ function AllYears({
                 <th scope="row" className="sticky left-0 z-10 bg-white px-7 py-5 align-top font-normal">
                   <div className="flex gap-3">
                     <Number n={i + 1} />
-                    <Question prompt={p} onOpen={onOpen} />
+                    <Question mailbox={mailbox} prompt={p} onOpen={onOpen} />
                   </div>
                 </th>
                 {years.map((y) => (
@@ -468,7 +617,7 @@ function AllYears({
             <li key={p.id} className="flex gap-3 px-5 py-5">
               <Number n={i + 1} />
               <div className="min-w-0 flex-1">
-                <Question prompt={p} onOpen={onOpen} />
+                <Question mailbox={mailbox} prompt={p} onOpen={onOpen} />
                 {filled.length === 0 && (
                   <p className="mt-2 text-[16px] text-[#86868b]">No answers yet</p>
                 )}

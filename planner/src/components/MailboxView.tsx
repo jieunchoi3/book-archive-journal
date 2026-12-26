@@ -37,6 +37,7 @@ export function MailboxView({
   const [page, setPageState] = useState<Page>({ name: 'home' })
   const [tab, setTab] = useState<Tab>('yearly')
   const [topic, setTopic] = useState<string | null>(null)
+  const [onlyEmpty, setOnlyEmpty] = useState(false)
   const [view, setView] = useState(() => todayKey().slice(0, 4))
   const [compose, setCompose] = useState<ComposeMode | null>(null)
   const [deletingLetter, setDeletingLetter] = useState<string | null>(null)
@@ -207,6 +208,8 @@ export function MailboxView({
                 onOpenBest={onOpenBest}
                 topic={topic}
                 onTopicChange={setTopic}
+                onlyEmpty={onlyEmpty}
+                onOnlyEmptyChange={setOnlyEmpty}
                 onOpen={(id) => setPage({ name: 'question', id })}
               />
             )}
@@ -218,6 +221,8 @@ export function MailboxView({
               <MailboxQuestionLog
                 mailbox={mailbox}
                 onOpen={(id) => setPage({ name: 'question', id })}
+                onlyEmpty={onlyEmpty}
+                onOnlyEmptyChange={setOnlyEmpty}
               />
             )}
 
