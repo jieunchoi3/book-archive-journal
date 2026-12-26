@@ -83,7 +83,7 @@ function People() {
     .map((person) => ({ person, zone: zoneOn(person.id, today) ?? OUTSIDE }))
     .filter(({ person: p }) => {
       if (kind !== 'all' && p.kind !== kind) return false
-      const all = [p.name, p.canHelp, p.field, p.place, p.howMet, p.contact, p.note]
+      const all = [p.name, p.canHelp, p.field, p.place, p.howMet, p.contact, p.note, p.mbti]
         .join(' ')
         .toLowerCase()
       return words.every((w) => all.includes(w))
@@ -167,7 +167,7 @@ function People() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[19px] font-semibold">{selected.name}</p>
                     <p className="truncate text-[14px] text-[#6e6e73]">
-                      {[kindOf(selected.kind).label, selected.howMet, selected.field]
+                      {[kindOf(selected.kind).label, selected.mbti, selected.howMet, selected.field]
                         .filter(Boolean)
                         .join(', ')}
                     </p>
@@ -291,7 +291,7 @@ function People() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Search people"
-              placeholder="Name, field, place, or what they can help with"
+              placeholder="Name, field, country, MBTI…"
               className="min-w-0 flex-1 bg-transparent py-3.5 text-[17px] !outline-none placeholder:text-[#86868b]"
             />
           </label>
@@ -339,6 +339,7 @@ function People() {
           person={open}
           history={open ? (history.get(open.id) ?? []) : []}
           actions={actions}
+          onOpenOther={setSheet}
           onClose={(added) => {
             setSheet(null)
             if (added) setSelectedId(added)

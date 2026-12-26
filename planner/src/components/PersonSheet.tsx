@@ -10,9 +10,11 @@ import {
   type PersonDraft,
 } from '../hooks/usePeople'
 import { todayKey } from '../types/compass'
+import { COUNTRIES, FIELDS, MBTI } from '../data/peopleOptions'
 import { squarePhoto } from '../lib/squarePhoto'
 import { MonthPicker, monthName } from './MonthPicker'
-import { PersonFace } from './PersonFace'
+import { PickMany, splitList } from './PickMany'
+import { PersonFace, shortName } from './PersonFace'
 import { ConfirmDialog, Sheet, primaryButton } from './mailboxUi'
 
 const input =
@@ -27,6 +29,7 @@ const EMPTY: PersonDraft = {
   place: '',
   canHelp: '',
   note: '',
+  mbti: '',
   metOn: todayKey().slice(0, 7),
 }
 
@@ -70,12 +73,14 @@ export function PersonSheet({
   history,
   actions,
   onClose,
+  onOpenOther,
 }: {
   /** Missing when adding someone new. */
   person?: Person
   history: Move[]
   actions: PeopleActions
   onClose: (addedId?: string) => void
+  onOpenOther: (id: string) => void
 }) {
   const [draft, setDraft] = useState<PersonDraft>(person ?? EMPTY)
   const [zone, setZone] = useState(OUTSIDE)
@@ -107,12 +112,25 @@ export function PersonSheet({
     const id = person ? person.id : actions.add(next, zone)
     // Only what this form edits: the photo and the place in the room are kept elsewhere.
     if (person) {
-      const { kind, contact, howMet, field, place, canHelp, note, metOn } = next
-      actions.update(id, { name, kind, contact, howMet, field, place, canHelp, note, metOn })
+      const { kind, contact, howMet, field, place, canHelp, note, mbti, metOn } = next
+      actions.update(id, { name, kind, contact, howMet, field, place, canHelp, note, mbti, metOn })
     }
     if (photo !== undefined) actions.setPhoto(id, photo)
     onClose(person ? undefined : id)
   }
+
+  /** Every value other people have, without repeats that differ only in capitals. */
+  const usedBy = (key: 'field' | 'place') => {
+    const seen = new Map<string, string>()
+    for (const p of actions.people)
+      for (const v of splitList(p[key]))
+        if (!seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v)
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'ko'))
+  }
+  const typed = draft.name.trim().toLowerCase()
+  const twin = person || !typed
+    ? undefined
+    : actions.people.find((p) => [p.name, shortName(p.name)].some((n) => n.toLowerCase() === typed))
 
   const text = (key: keyof PersonDraft, label: string, hint = '') => (
     <label className="block text-[14px] text-[#6e6e73]">
@@ -230,6 +248,18 @@ export function PersonSheet({
                 className={input}
               />
             </label>
+            {twin && (
+              <p role="status" className="mt-1.5 text-[14px] text-[#6e6e73]">
+                {twin.name} is already here.{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenOther(twin.id)}
+                  className="py-1.5 text-[#0066cc]"
+                >
+                  Open their details
+                </button>
+              </p>
+            )}
             {nameMissing && (
               <p id="person-name-error" role="alert" className="mt-1.5 text-[14px] text-[#d70015]">
                 이름을 입력해줘
@@ -268,9 +298,39 @@ export function PersonSheet({
           <div className="grid gap-4 sm:grid-cols-2">
             {text('contact', 'Contact', 'Instagram, KakaoTalk, email')}
             {text('howMet', 'How you met')}
-            {text('field', 'Field')}
-            {text('place', 'Place')}
           </div>
+          <div className="grid items-start gap-5 sm:grid-cols-2 sm:gap-4">
+            <PickMany
+              label="Field"
+              value={draft.field}
+              used={usedBy('field')}
+              more={FIELDS}
+              addLabel="Choose a field"
+              onChange={(value) => set({ field: value })}
+            />
+            <PickMany
+              label="Countries and cities"
+              value={draft.place}
+              used={usedBy('place')}
+              more={COUNTRIES}
+              moreLabel="All countries"
+              addLabel="Choose a country"
+              onChange={(value) => set({ place: value })}
+            />
+          </div>
+          <label className="block text-[14px] text-[#6e6e73]">
+            MBTI
+            <select
+              value={draft.mbti}
+              onChange={(e) => set({ mbti: e.target.value })}
+              className={`${input} min-h-[46px]`}
+            >
+              <option value="">Not sure</option>
+              {MBTI.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          </label>
           <label className="block text-[14px] text-[#6e6e73]">
             Note
             <textarea

@@ -25,6 +25,7 @@ export interface Person {
   place: string
   canHelp: string
   note: string
+  mbti: string
   /** "YYYY-MM", or empty when unknown. */
   metOn: string
   photoPath: string | null
@@ -50,6 +51,7 @@ type PersonRow = {
   place: string
   can_help: string
   note: string
+  mbti: string
   met_on: string | null
   photo_path: string | null
   angle: number
@@ -98,6 +100,7 @@ export function usePeople() {
       place: r.place,
       canHelp: r.can_help,
       note: r.note,
+      mbti: r.mbti,
       metOn: r.met_on?.slice(0, 7) ?? '',
       photoPath: r.photo_path,
       angle: r.angle,
@@ -176,6 +179,7 @@ export function usePeople() {
             place: person.place,
             can_help: person.canHelp,
             note: person.note,
+            mbti: person.mbti,
             met_on: person.metOn ? `${person.metOn}-01` : null,
             photo_path: person.photoPath,
             angle: person.angle,
