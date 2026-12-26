@@ -3,6 +3,8 @@ import { addDays, daysBetween, todayKey } from '../types/compass'
 /** Presets are stored as days (existing column) but step by calendar month, so "yearly" keeps its date. */
 export const MAILBOX_CADENCES = [
   { days: 365, months: 12, label: 'Every year' },
+  // Also yearly, but for a general question: 365 is what marks the yearly reflection set.
+  { days: 366, months: 12, label: 'Every year' },
   { days: 180, months: 6, label: 'Every 6 months' },
   { days: 90, months: 3, label: 'Every 3 months' },
   { days: 30, months: 1, label: 'Every month' },
@@ -18,10 +20,9 @@ export const isYearly = (q: { cadenceDays: number }) => q.cadenceDays === YEARLY
 
 export const GENERAL_CADENCES = [
   { days: NO_REPEAT_DAYS, label: 'Doesn’t repeat' },
-  ...MAILBOX_CADENCES.filter((c) => c.days !== YEARLY_DAYS).map(({ days, label }) => ({
-    days,
-    label,
-  })),
+  ...MAILBOX_CADENCES.filter((c) => c.days !== YEARLY_DAYS)
+    .map(({ days, label }) => ({ days, label }))
+    .reverse(),
 ]
 
 /** First ask date when a question switches to a new cadence. */

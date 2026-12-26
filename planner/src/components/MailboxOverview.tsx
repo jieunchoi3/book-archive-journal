@@ -1,9 +1,16 @@
 import { useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { ChevronDown, Pencil } from 'lucide-react'
 import type { MailboxActions } from '../hooks/useMailbox'
 import type { MailboxLetter, MailboxPrompt } from '../types/mailbox'
 import { todayKey } from '../types/compass'
-import { NEVER_DUE, NO_REPEAT_DAYS, cadenceLabel, isYearly } from '../lib/mailboxSchedule'
+import {
+  GENERAL_CADENCES,
+  NEVER_DUE,
+  NO_REPEAT_DAYS,
+  cadenceLabel,
+  dueForCadence,
+  isYearly,
+} from '../lib/mailboxSchedule'
 import { readDraft, writeDraft } from '../lib/mailboxDraft'
 import { MailboxBest } from './MailboxBest'
 import { ConfirmDialog, MOODS, formatDate } from './mailboxUi'
@@ -324,6 +331,7 @@ function LogItem({
   return (
     <li className="px-5 py-4 sm:px-7 sm:py-5">
       <Question mailbox={mailbox} prompt={prompt} onOpen={onOpen} />
+      <Repeat mailbox={mailbox} prompt={prompt} />
       {writing && (
         <AnswerField
           label={prompt.body}
@@ -397,6 +405,36 @@ function EmptyFilter({
   )
 }
 
+/** How often a general question comes back, changed right in the list. */
+function Repeat({ mailbox, prompt }: { mailbox: MailboxActions; prompt: MailboxPrompt }) {
+  const preset = GENERAL_CADENCES.some((c) => c.days === prompt.cadenceDays)
+  return (
+    <span className="relative -my-1 inline-flex min-h-11 items-center gap-1 rounded-full text-[14px] text-[#6e6e73] focus-within:shadow-[0_0_0_2px_#0071e3]">
+      <span aria-hidden>{cadenceLabel(prompt.cadenceDays)}</span>
+      <ChevronDown size={14} aria-hidden />
+      <select
+        aria-label={`Repeat: ${prompt.body}`}
+        value={prompt.cadenceDays}
+        onChange={(e) => {
+          const cadenceDays = parseInt(e.target.value, 10)
+          mailbox.updateQuestion(prompt.id, {
+            cadenceDays,
+            nextDueOn: dueForCadence(cadenceDays, true),
+          })
+        }}
+        className="absolute inset-0 h-full w-full cursor-pointer text-[16px] opacity-0"
+      >
+        {GENERAL_CADENCES.map((c) => (
+          <option key={c.days} value={c.days}>
+            {c.label}
+          </option>
+        ))}
+        {!preset && <option value={prompt.cadenceDays}>{cadenceLabel(prompt.cadenceDays)}</option>}
+      </select>
+    </span>
+  )
+}
+
 /** The question itself: opens its page, and can be reworded or deleted in place. */
 function Question({
   mailbox,
@@ -426,11 +464,6 @@ function Question({
           className="block min-w-0 flex-1 text-left text-[17px] font-semibold leading-[1.45] hover:text-[#0066cc]"
         >
           {prompt.body}
-          {!isYearly(prompt) && prompt.cadenceDays !== NO_REPEAT_DAYS && (
-            <span className="ml-2 text-[14px] font-normal text-[#6e6e73]">
-              {cadenceLabel(prompt.cadenceDays)}
-            </span>
-          )}
         </button>
         <button
           type="button"
