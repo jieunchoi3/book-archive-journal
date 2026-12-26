@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { todayKey } from '../types/compass'
 import { PhotoPicker, type PhotoChange } from './PhotoPicker'
-import { PlanSelect } from './PlanSelect'
+import { BucketFields } from './BucketFields'
 import { AskFirst, Sheet, field, primary } from './Sheet'
 import { Stars } from './Stars'
 import { useWishPage } from './page'
-import { useWishes, type Wish, type WishPatch } from './useWishes'
+import { BUCKET, useWishes, type Wish, type WishPatch } from './useWishes'
 
 const dayOf = (iso: string) => {
   const d = new Date(iso)
@@ -34,7 +34,11 @@ export function WishSheet({ wish, onClose }: { wish: Wish; onClose: () => void }
   const patch: WishPatch = {}
   if (mine && title.trim() && title.trim() !== wish.title) patch.title = title.trim()
   if (mine && note.trim() !== wish.note) patch.note = note.trim()
-  if (mine && listId !== wish.listId) patch.listId = listId
+  if (mine && listId !== wish.listId) {
+    patch.listId = listId
+    // Moving into a category keeps it on the bucket list.
+    patch.bucket = wish.bucket || listId === BUCKET
+  }
   if (done) {
     if (thoughts.trim() !== wish.thoughts) patch.thoughts = thoughts.trim()
     if (rating !== wish.rating) patch.rating = rating
@@ -65,7 +69,7 @@ export function WishSheet({ wish, onClose }: { wish: Wish; onClose: () => void }
 
   return (
     <Sheet
-      title={list ? `${list.emoji} ${list.title}` : 'Set aside'}
+      title={!list ? 'Set aside' : list.id === BUCKET ? 'Bucket list' : `${list.emoji} ${list.title}`}
       onClose={onClose}
       footer={
         <>
@@ -124,12 +128,13 @@ export function WishSheet({ wish, onClose }: { wish: Wish; onClose: () => void }
       )}
 
       {!done && !wish.asideAt && (
-        <div className="mt-4 flex items-center justify-between gap-4 text-[16px]">
-          When
-          <PlanSelect
-            label="When"
-            value={wish.plan}
-            onChange={(plan) => update(wish.id, { plan })}
+        <div className="mt-3">
+          <BucketFields
+            bucket={wish.bucket}
+            locked={wish.listId === BUCKET}
+            plan={wish.plan}
+            onBucket={(bucket) => update(wish.id, { bucket })}
+            onPlan={(plan) => update(wish.id, { plan })}
           />
         </div>
       )}
@@ -177,7 +182,7 @@ export function WishSheet({ wish, onClose }: { wish: Wish; onClose: () => void }
             />
           </label>
           <label className="block text-[14px] text-[#6e6e73]">
-            List
+            Category
             <select
               value={listId}
               onChange={(e) => setListId(e.target.value)}

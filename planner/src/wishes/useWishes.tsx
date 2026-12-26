@@ -15,7 +15,7 @@ import collections from './collections.json'
 import { smallPhoto } from './photo'
 import type { Plan } from './plan'
 
-/** Her main list. It always exists and comes first. */
+/** Where bucket list wishes live when they have no category of their own. */
 export const BUCKET = 'bucket'
 
 export interface WishList {
@@ -42,6 +42,8 @@ export interface Wish {
   seasons: string[]
   /** What it looks like, before it is done. */
   picture: string | null
+  /** On the bucket list, whichever category it is in. */
+  bucket: boolean
   plan: Plan
   doneAt: string | null
   /** A photo of having done it. */
@@ -70,6 +72,7 @@ interface ItemRow {
   title: string
   note: string
   picture: string | null
+  bucket: boolean
   plan: string | null
   done_at: string | null
   photo: string | null
@@ -84,7 +87,7 @@ interface ItemRow {
 export type WishPatch = Partial<
   Pick<
     Wish,
-    'title' | 'note' | 'listId' | 'plan' | 'doneAt' | 'thoughts' | 'rating' | 'asideAt' | 'snoozedUntil'
+    'title' | 'note' | 'listId' | 'bucket' | 'plan' | 'doneAt' | 'thoughts' | 'rating' | 'asideAt' | 'snoozedUntil'
   >
 >
 export type ListPatch = Partial<Pick<WishList, 'title' | 'emoji' | 'position' | 'asideAt'>>
@@ -201,7 +204,7 @@ function useWishStore() {
   const listRow = (id: string): ListRow =>
     listsRef.current.get(id) ?? {
       id,
-      title: id === BUCKET ? 'Bucket list' : '',
+      title: '',
       emoji: id === BUCKET ? '⭐' : '',
       cover: null,
       position: READY.findIndex((c) => c.id === id),
@@ -216,6 +219,7 @@ function useWishStore() {
       title: '',
       note: '',
       picture: null,
+      bucket: false,
       plan: null,
       done_at: null,
       photo: null,
@@ -243,13 +247,14 @@ function useWishStore() {
   )
 
   const add = useCallback(
-    (wish: { listId: string; title: string; note?: string; plan?: Plan }): string => {
+    (wish: { listId: string; title: string; note?: string; bucket?: boolean; plan?: Plan }): string => {
       const id = crypto.randomUUID()
       saveItem({
         ...itemRow(id),
         list_id: wish.listId,
         title: wish.title,
         note: wish.note ?? '',
+        bucket: wish.bucket ?? wish.listId === BUCKET,
         plan: wish.plan ?? null,
       })
       return id
@@ -405,6 +410,7 @@ function useWishStore() {
       ready: false,
       seasons: [],
       picture: show(r?.picture ?? null),
+      bucket: r?.bucket || r?.list_id === BUCKET,
       plan: r?.plan ?? null,
       doneAt: r?.done_at ?? null,
       photo: show(r?.photo ?? null),
@@ -468,7 +474,7 @@ function useWishStore() {
     const ready = READY.filter((c) => !listRows.get(c.id)?.hidden)
       .map((c, i) => make(c.id, { title: c.title, emoji: c.emoji, position: i }))
       .sort((a, b) => a.position - b.position)
-    return [make(BUCKET, { title: 'Bucket list', emoji: '⭐', position: -Infinity }), ...own, ...ready]
+    return [make(BUCKET, { title: 'No category', emoji: '⭐', position: -Infinity }), ...own, ...ready]
   }, [addresses, everyWish, listRows])
 
   const lists = useMemo(() => everyList.filter((l) => !l.asideAt), [everyList])

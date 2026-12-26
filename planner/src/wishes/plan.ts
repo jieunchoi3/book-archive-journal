@@ -29,5 +29,9 @@ export function planChoices(current: Plan): { value: string; label: string }[] {
   ]
   const shown = isThisMonth(current) ? thisMonth() : current
   if (!values.includes(shown)) values.push(shown)
-  return values.map((v) => ({ value: v ?? '', label: planLabel(v) }))
+  const extra: Record<string, string> = {
+    [year]: `This year (${year})`,
+    [year + 1]: `Next year (${year + 1})`,
+  }
+  return values.map((v) => ({ value: v ?? '', label: extra[v ?? ''] ?? planLabel(v) }))
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { PhotoPicker, type PhotoChange } from './PhotoPicker'
-import { PlanSelect } from './PlanSelect'
+import { BucketFields } from './BucketFields'
 import { Sheet, field, primary } from './Sheet'
 import type { Plan } from './plan'
 import { useWishPage } from './page'
@@ -12,13 +12,14 @@ export function AddSheet({ listId = BUCKET, onClose }: { listId?: string; onClos
   const [list, setList] = useState(listId)
   const [title, setTitle] = useState('')
   const [note, setNote] = useState('')
+  const [bucket, setBucket] = useState(listId === BUCKET)
   const [plan, setPlan] = useState<Plan>(null)
   const [photo, setPicture] = useState<PhotoChange>(undefined)
 
   const save = () => {
     const text = title.trim()
     if (!text) return
-    const id = add({ listId: list, title: text, note: note.trim(), plan })
+    const id = add({ listId: list, title: text, note: note.trim(), bucket: bucket || list === BUCKET, plan })
     onClose()
     say(`Added: ${text}`)
     if (photo)
@@ -55,12 +56,15 @@ export function AddSheet({ listId = BUCKET, onClose }: { listId?: string; onClos
           onChange={(e) => setTitle(e.target.value)}
           className={`${field} !text-[19px]`}
         />
-        <div className="flex items-center justify-between gap-4 text-[16px]">
-          When
-          <PlanSelect label="When" value={plan} onChange={setPlan} />
-        </div>
+        <BucketFields
+          bucket={bucket}
+          locked={list === BUCKET}
+          plan={plan}
+          onBucket={setBucket}
+          onPlan={setPlan}
+        />
         <label className="block text-[14px] text-[#6e6e73]">
-          List
+          Category
           <select
             value={list}
             onChange={(e) => setList(e.target.value)}

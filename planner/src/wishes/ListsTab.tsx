@@ -30,7 +30,7 @@ export function ListsTab() {
         .slice(0, 100)
         .map((h) => h.t)
     return {
-      lists: best(lists, (l) => l.title),
+      lists: best(lists.filter((l) => l.id !== BUCKET), (l) => l.title),
       wishes: best(wishes, (w) => `${w.title} ${w.note} ${w.thoughts}`),
     }
   }, [query, lists, wishes])
@@ -169,7 +169,7 @@ function Tile({ list, cover }: { list: WishList; cover: string | null }) {
   return (
     <button
       type="button"
-      onClick={() => go(list.id === BUCKET ? { tab: 'bucket' } : { tab: 'lists', id: list.id })}
+      onClick={() => go({ tab: 'lists', id: list.id })}
       className="group block w-full text-left"
     >
       <span

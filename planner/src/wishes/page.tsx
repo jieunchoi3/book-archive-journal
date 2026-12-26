@@ -12,7 +12,7 @@ import { WishSheet } from './WishSheet'
 import { useWishes, type Wish } from './useWishes'
 
 export interface Where {
-  tab: 'bucket' | 'lists' | 'memories'
+  tab: 'bucket' | 'month' | 'lists' | 'memories'
   /** An open list. */
   id?: string
   /** What has been set aside. */

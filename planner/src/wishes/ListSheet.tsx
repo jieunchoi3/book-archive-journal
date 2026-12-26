@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { PhotoPicker, type PhotoChange } from './PhotoPicker'
 import { AskFirst, Sheet, field, primary } from './Sheet'
 import { useWishPage } from './page'
-import { BUCKET, useWishes, type WishList } from './useWishes'
+import { useWishes, type WishList } from './useWishes'
 
 const EMOJIS = [
   '📝', '⭐', '🎬', '📚', '🎵', '🍽️', '🧀', '✈️', '🏙️', '🏞️', '🎨', '🧶', '🏊', '🌊', '☕', '🍰',
@@ -102,7 +102,7 @@ export function ListSheet({ list, onClose }: { list?: WishList; onClose: () => v
           label="Add a cover"
         />
       </div>
-      {list && list.id !== BUCKET && (
+      {list && (
         <div className="mt-6 flex flex-wrap items-center gap-x-7">
           {!asking && (
             <button

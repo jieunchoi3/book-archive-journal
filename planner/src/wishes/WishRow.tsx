@@ -1,11 +1,20 @@
-import { Check } from 'lucide-react'
+import { Check, Star } from 'lucide-react'
 import { PlanSelect } from './PlanSelect'
 import { useWishPage } from './page'
-import { useWishes, type Wish } from './useWishes'
+import { BUCKET, useWishes, type Wish } from './useWishes'
 
-export function WishRow({ wish, detail }: { wish: Wish; detail?: string }) {
+export function WishRow({
+  wish,
+  detail,
+  star = true,
+}: {
+  wish: Wish
+  detail?: string
+  /** Off where everything is on the bucket list anyway. */
+  star?: boolean
+}) {
   const { update } = useWishes()
-  const { open, finish } = useWishPage()
+  const { open, finish, say } = useWishPage()
   const done = Boolean(wish.doneAt)
   const picture = wish.photo ?? wish.picture
   const sub = detail || wish.note
@@ -50,6 +59,26 @@ export function WishRow({ wish, detail }: { wish: Wish; detail?: string }) {
           />
         )}
       </button>
+      {!done && star && (
+        <button
+          type="button"
+          aria-pressed={wish.bucket}
+          aria-label={`Bucket list: ${wish.title}`}
+          title={wish.bucket ? 'On your bucket list' : 'Add to bucket list'}
+          disabled={wish.listId === BUCKET}
+          onClick={() => {
+            update(wish.id, { bucket: !wish.bucket })
+            if (!wish.bucket) say('On your bucket list. You can choose a year next to it.')
+          }}
+          className="flex h-11 w-10 shrink-0 items-center justify-center"
+        >
+          <Star
+            size={19}
+            aria-hidden
+            className={wish.bucket ? 'fill-[#1d1d1f] text-[#1d1d1f]' : 'text-[#86868b]'}
+          />
+        </button>
+      )}
       {!done && (
         <PlanSelect
           quiet

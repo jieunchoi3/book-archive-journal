@@ -4,11 +4,13 @@ import { BucketTab } from './BucketTab'
 import { ListPage } from './ListPage'
 import { ListsTab } from './ListsTab'
 import { MemoriesTab } from './MemoriesTab'
+import { MonthTab } from './MonthTab'
 import { WishPageProvider, useWishPage } from './page'
 import { WishesProvider, useWishes } from './useWishes'
 
 const TABS = [
   { id: 'bucket', label: 'Bucket list' },
+  { id: 'month', label: 'This month' },
   { id: 'lists', label: 'Lists' },
   { id: 'memories', label: 'Memories' },
 ] as const
@@ -50,14 +52,14 @@ function Content() {
               <Plus size={21} aria-hidden />
             </button>
           </header>
-          <nav aria-label="Wishes sections" className="mb-7 flex gap-7 border-b border-[#d2d2d7]">
+          <nav aria-label="Wishes sections" className="mb-7 flex gap-5 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] sm:gap-7 border-[#d2d2d7]">
             {TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 aria-current={where.tab === t.id ? 'page' : undefined}
                 onClick={() => go({ tab: t.id })}
-                className={`-mb-px min-h-11 border-b-2 text-[17px] font-medium ${
+                className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 text-[16px] font-medium sm:text-[17px] ${
                   where.tab === t.id ? 'border-[#1d1d1f]' : 'border-transparent text-[#6e6e73]'
                 }`}
               >
@@ -88,6 +90,8 @@ function Content() {
         </p>
       ) : where.tab === 'bucket' ? (
         <BucketTab />
+      ) : where.tab === 'month' ? (
+        <MonthTab />
       ) : where.tab === 'memories' ? (
         <MemoriesTab />
       ) : where.aside ? (
