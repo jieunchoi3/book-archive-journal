@@ -10,7 +10,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { useDiary, type DiaryActions } from '../hooks/useDiary'
+import type { DiaryActions } from '../hooks/useDiary'
+import { rescueOldLocalDiary } from '../lib/diaryRescue'
 import { useDiaryV2 } from '../hooks/useDiaryV2'
 import type { ExpenseActions } from '../hooks/useExpenses'
 import { useAuth } from '../hooks/useAuth'
@@ -386,14 +387,10 @@ function DiaryViewContent({
             </div>
             <div>
               <h1 className="text-[22px] font-semibold tracking-tight text-[#1C1C1E]">
-                {freshCloudTable ? 'Cloud diary' : cloudFirst ? 'Diary (Cloud)' : 'Diary'}
+                Diary
               </h1>
               <p className="text-[13px] text-muted">
-                {freshCloudTable
-                  ? 'New Supabase table (diary_v2) — multi-device sync, separate from old diary'
-                  : cloudFirst
-                  ? 'Saved in Supabase — same notes on every device when you sign in'
-                  : viewMode === 'flip'
+                {viewMode === 'flip'
                     ? 'Flip through your photo diary like an open book'
                     : 'Your photo diary — one square for each day'}
               </p>
@@ -994,25 +991,21 @@ function DiaryViewContent({
   )
 }
 
+/** One diary: planner.diary_v2_entries, with the old Diary tab's notes merged in. */
 export function DiaryView(props: DiaryViewProps) {
-  const diary = useDiary()
-  return (
-    <DiaryViewContent {...props} diary={diary} cloudFirst={false} freshCloudTable={false} />
-  )
-}
-
-/** Fresh cloud diary on planner.diary_v2_entries (legacy Diary tab unchanged). */
-export function CloudDiaryView(props: DiaryViewProps) {
   const diary = useDiaryV2()
+  const { user } = useAuth()
+  const { refreshMonth } = diary
+  const refresh = useRef(refreshMonth)
+  refresh.current = refreshMonth
+  useEffect(() => {
+    void rescueOldLocalDiary(user.id)
+      .then((moved) => {
+        if (moved > 0) void refresh.current()
+      })
+      .catch((e) => console.warn('[diary] old local notes not moved yet', e))
+  }, [user.id])
   return (
-    <DiaryViewContent
-      {...props}
-      diary={diary}
-      cloudFirst={true}
-      freshCloudTable={true}
-    />
+    <DiaryViewContent {...props} diary={diary} cloudFirst={true} freshCloudTable={true} />
   )
 }
-
-/** @deprecated Use CloudDiaryView — kept for imports */
-export const DiaryV2View = CloudDiaryView

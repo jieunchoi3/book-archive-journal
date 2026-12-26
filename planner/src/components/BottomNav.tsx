@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import {
   BookHeart,
-  BookMarked,
   Calendar,
   CalendarDays,
   Camera,
@@ -13,7 +12,6 @@ import {
 
 export type AppView =
   | 'diary'
-  | 'cloud-diary'
   | 'mailbox'
   | 'expenses'
   | 'taste'
@@ -47,14 +45,6 @@ export function BottomNav({ active, onChange, badges }: BottomNavProps) {
           active={active === 'diary'}
           badge={badges?.diary}
           onClick={() => onChange('diary')}
-          light={transparent}
-        />
-        <NavButton
-          label="Diary 2"
-          icon={<BookMarked size={20} />}
-          active={active === 'cloud-diary'}
-          badge={badges?.['cloud-diary']}
-          onClick={() => onChange('cloud-diary')}
           light={transparent}
         />
         <NavButton

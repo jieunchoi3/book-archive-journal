@@ -12,7 +12,7 @@ import { useCompass } from './hooks/useCompass'
 import { ImportLocalDataBanner } from './components/ImportLocalDataBanner'
 import { WeekView } from './components/WeekView'
 import { MonthCalendarView } from './components/MonthCalendarView'
-import { CloudDiaryView, DiaryView } from './components/DiaryView'
+import { DiaryView } from './components/DiaryView'
 import { ExpenseView } from './components/ExpenseView'
 import { SnapView } from './components/SnapView'
 import { TasteStickerView } from './components/TasteStickerView'
@@ -85,8 +85,6 @@ function AppContent() {
       <ImportLocalDataBanner />
       {view === 'diary' ? (
         <DiaryView expenses={expenses} />
-      ) : view === 'cloud-diary' ? (
-        <CloudDiaryView expenses={expenses} />
       ) : view === 'mailbox' ? (
         <MailboxView
           mailbox={mailbox}

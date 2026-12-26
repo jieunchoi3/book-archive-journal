@@ -4,6 +4,7 @@ import type { MailboxActions } from '../hooks/useMailbox'
 import { daysBetween, todayKey } from '../types/compass'
 import { isYearly } from '../lib/mailboxSchedule'
 import { MailboxComposeSheet, type ComposeMode } from './MailboxComposeSheet'
+import { MailboxBucketList } from './MailboxBucketList'
 import { MailboxOverview, MailboxQuestionLog, topicOf } from './MailboxOverview'
 import { MailboxLetterPage } from './MailboxLetterPage'
 import { MailboxQuestionPage } from './MailboxQuestionPage'
@@ -15,10 +16,11 @@ type Page =
   | { name: 'question'; id: string; queue?: string[]; total?: number }
   | { name: 'letter'; id: string }
 
-type Tab = 'yearly' | 'questions' | 'letters'
+type Tab = 'yearly' | 'bucket' | 'questions' | 'letters'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'yearly', label: 'Yearly reflection' },
+  { id: 'bucket', label: 'Bucket list' },
   { id: 'questions', label: 'Questions' },
   { id: 'letters', label: 'Letters' },
 ]
@@ -55,6 +57,7 @@ export function MailboxView({
   const hasQuestions = mailbox.prompts.some((p) => p.isActive && isYearly(p))
   const waiting: Record<Tab, number> = {
     yearly: dueYearly.length,
+    bucket: 0,
     questions: mailbox.duePrompts.length - dueYearly.length,
     letters: dueLetters.length,
   }
@@ -129,6 +132,7 @@ export function MailboxView({
                     One by one
                   </button>
                 )}
+              {tab !== 'bucket' && (
               <button
                 type="button"
                 onClick={() => setCompose(tab === 'letters' ? 'letter' : 'question')}
@@ -137,12 +141,13 @@ export function MailboxView({
               >
                 <Plus size={21} strokeWidth={2} />
               </button>
+              )}
               </div>
             </header>
 
             <nav
               aria-label="Mailbox sections"
-              className="mb-7 flex gap-6 border-b border-[#d2d2d7] sm:gap-8"
+              className="mb-7 flex gap-6 overflow-x-auto overflow-y-hidden border-b border-[#d2d2d7] [scrollbar-width:none] sm:gap-8"
             >
               {TABS.map((t) => (
                 <button
@@ -150,13 +155,19 @@ export function MailboxView({
                   type="button"
                   aria-current={tab === t.id ? 'page' : undefined}
                   onClick={() => setTab(t.id)}
-                  className={`-mb-px flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 text-[16px] font-medium transition-colors sm:text-[17px] ${
+                  className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 text-[16px] font-medium transition-colors sm:text-[17px] ${
                     tab === t.id
                       ? 'border-[#1d1d1f]'
                       : 'border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
                   }`}
                 >
-                  {t.label}
+                  {t.id === 'yearly' ? (
+                    <span>
+                      Yearly<span className="max-sm:sr-only"> reflection</span>
+                    </span>
+                  ) : (
+                    t.label
+                  )}
                   {waiting[t.id] > 0 && (
                     <span className="h-1.5 w-1.5 rounded-full bg-[#007AFF]">
                       <span className="sr-only">Something is waiting</span>
@@ -196,6 +207,8 @@ export function MailboxView({
                 onOpen={(id) => setPage({ name: 'question', id })}
               />
             )}
+
+            {tab === 'bucket' && <MailboxBucketList />}
 
             {tab === 'questions' && (
               <MailboxQuestionLog
@@ -276,7 +289,7 @@ export function MailboxView({
               </Group>
             )}
 
-            {tab !== 'letters' && hasAnswers && (
+            {(tab === 'yearly' || tab === 'questions') && hasAnswers && (
               <div className="text-center">
                 <button
                   type="button"
