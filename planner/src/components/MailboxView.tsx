@@ -4,7 +4,6 @@ import type { MailboxActions } from '../hooks/useMailbox'
 import { daysBetween, todayKey } from '../types/compass'
 import { isYearly } from '../lib/mailboxSchedule'
 import { MailboxComposeSheet, type ComposeMode } from './MailboxComposeSheet'
-import { MailboxBucketList } from './MailboxBucketList'
 import { MailboxMandalart } from './MailboxMandalart'
 import { MailboxOverview, MailboxQuestionLog, topicOf } from './MailboxOverview'
 import { MailboxLetterPage } from './MailboxLetterPage'
@@ -17,11 +16,10 @@ type Page =
   | { name: 'question'; id: string; queue?: string[]; total?: number }
   | { name: 'letter'; id: string }
 
-type Tab = 'yearly' | 'bucket' | 'mandalart' | 'questions' | 'letters'
+type Tab = 'yearly' | 'mandalart' | 'questions' | 'letters'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'yearly', label: 'Yearly reflection' },
-  { id: 'bucket', label: 'Bucket list' },
   { id: 'mandalart', label: 'Mandalart' },
   { id: 'questions', label: 'Questions' },
   { id: 'letters', label: 'Letters' },
@@ -60,7 +58,6 @@ export function MailboxView({
   const hasQuestions = mailbox.prompts.some((p) => p.isActive && isYearly(p))
   const waiting: Record<Tab, number> = {
     yearly: dueYearly.length,
-    bucket: 0,
     mandalart: 0,
     questions: mailbox.duePrompts.length - dueYearly.length,
     letters: dueLetters.length,
@@ -136,7 +133,7 @@ export function MailboxView({
                     One by one
                   </button>
                 )}
-              {tab !== 'bucket' && tab !== 'mandalart' && (
+              {tab !== 'mandalart' && (
               <button
                 type="button"
                 onClick={() => setCompose(tab === 'letters' ? 'letter' : 'question')}
@@ -214,7 +211,6 @@ export function MailboxView({
               />
             )}
 
-            {tab === 'bucket' && <MailboxBucketList />}
             {tab === 'mandalart' && <MailboxMandalart />}
 
             {tab === 'questions' && (

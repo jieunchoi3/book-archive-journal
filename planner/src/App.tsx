@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useMemo, useState, type ReactNode } from 'react'
 import { AuthProvider } from './components/AuthProvider'
 import { useAuth } from './hooks/useAuth'
 import { PlannerDataProvider, usePlannerData } from './context/PlannerDataContext'
@@ -26,6 +26,8 @@ import type { CompassRoute } from './types/compass'
 import { DAY_KEYS, type DayKey } from './types/planner'
 import { getDateKeyForDay } from './lib/weekUtils'
 import { todayKey } from './types/compass'
+
+const WishesView = lazy(() => import('./wishes/WishesView'))
 
 function AppContent() {
   const [view, setView] = useState<AppView>('weekly')
@@ -96,6 +98,10 @@ function AppContent() {
         />
       ) : view === 'people' ? (
         <PeopleView />
+      ) : view === 'wishes' ? (
+        <Suspense fallback={<div className="mailbox-page min-h-screen" />}>
+          <WishesView />
+        </Suspense>
       ) : view === 'expenses' ? (
         <ExpenseView expenses={expenses} />
       ) : view === 'snap' ? (

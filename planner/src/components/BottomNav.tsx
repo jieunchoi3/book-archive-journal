@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Camera,
   Compass,
+  ListChecks,
   Mail,
   Sticker,
   Users,
@@ -16,6 +17,7 @@ export type AppView =
   | 'mailbox'
   | 'expenses'
   | 'people'
+  | 'wishes'
   | 'taste'
   | 'snap'
   | 'monthly'
@@ -40,7 +42,7 @@ export function BottomNav({ active, onChange, badges }: BottomNavProps) {
           : 'border-t border-hairline bg-white/95 backdrop-blur-md'
       }`}
     >
-      <div className="mx-auto flex max-w-xl gap-0.5 overflow-x-auto px-0.5 py-1.5 [-ms-overflow-style:none] [scrollbar-width:none] sm:justify-around sm:gap-0 sm:px-3 sm:py-2 [&::-webkit-scrollbar]:hidden">
+      <div className="mx-auto flex max-w-2xl gap-0.5 overflow-x-auto px-0.5 py-1.5 [-ms-overflow-style:none] [scrollbar-width:none] sm:justify-around sm:gap-0 sm:px-3 sm:py-2 [&::-webkit-scrollbar]:hidden">
         <NavButton
           label="Diary"
           icon={<BookHeart size={20} />}
@@ -62,6 +64,13 @@ export function BottomNav({ active, onChange, badges }: BottomNavProps) {
           icon={<Users size={20} />}
           active={active === 'people'}
           onClick={() => onChange('people')}
+          light={transparent}
+        />
+        <NavButton
+          label="Wishes"
+          icon={<ListChecks size={20} />}
+          active={active === 'wishes'}
+          onClick={() => onChange('wishes')}
           light={transparent}
         />
         <NavButton
@@ -145,7 +154,7 @@ function NavButton({
     <button
       type="button"
       onClick={onClick}
-      className={`relative flex min-w-[3.25rem] shrink-0 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 transition-colors sm:min-w-0 sm:flex-1 sm:px-3 ${colorClass}`}
+      className={`relative flex min-w-[3.25rem] shrink-0 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 transition-colors sm:min-w-0 sm:flex-1 sm:px-1 ${colorClass}`}
     >
       <span className="relative">
         {icon}
