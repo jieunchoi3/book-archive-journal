@@ -186,18 +186,36 @@ export function MailboxQuestionLog({
   onOpen,
   onlyEmpty,
   onOnlyEmptyChange,
+  topic,
+  onTopicChange,
 }: {
   mailbox: MailboxActions
   onOpen: (promptId: string) => void
   onlyEmpty: boolean
   onOnlyEmptyChange: (only: boolean) => void
+  topic: string | null
+  onTopicChange: (topic: string | null) => void
 }) {
   const [text, setText] = useState('')
-  const prompts = mailbox.prompts
+  const every = mailbox.prompts
     .filter((p) => p.isActive && !isYearly(p))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  // Her own come first; sets she added keep the order they were written in.
+  const topics = [
+    ...new Set([
+      ...(every.some((p) => !p.section) ? [OWN_TOPIC] : []),
+      ...every.map(topicOf),
+    ]),
+  ]
+  const active = topic !== null && topics.includes(topic) ? topic : null
+  const prompts = active ? every.filter((p) => topicOf(p) === active) : every
   const empty = prompts.filter((p) => mailbox.answersForPrompt(p.id).length === 0)
   const shown = onlyEmpty ? empty : prompts
+  const groups = topics.flatMap((name) => {
+    const items = shown.filter((p) => topicOf(p) === name)
+    if (name === OWN_TOPIC) items.reverse()
+    return items.length ? [{ name, items }] : []
+  })
 
   return (
     <section className="mb-12" aria-label="Questions">
@@ -234,6 +252,23 @@ export function MailboxQuestionLog({
         )}
       </form>
 
+      {topics.length > 1 && (
+        <div role="group" aria-label="Topic" className="mb-4 flex flex-wrap gap-2">
+          {[null, ...topics].map((name) => (
+            <button
+              key={name ?? 'all'}
+              type="button"
+              aria-pressed={active === name}
+              onClick={() => onTopicChange(name)}
+              className={`min-h-10 rounded-full px-4 text-[15px] transition-colors ${
+                active === name ? 'bg-[#1d1d1f] text-white' : 'bg-white text-[#1d1d1f]'
+              }`}
+            >
+              {name ?? 'All topics'}
+            </button>
+          ))}
+        </div>
+      )}
       {(empty.length > 0 || onlyEmpty) && (
         <div className="mb-4 flex justify-end">
           <EmptyFilter count={empty.length} on={onlyEmpty} onChange={onOnlyEmptyChange} />
@@ -248,11 +283,23 @@ export function MailboxQuestionLog({
           Questions you add here stay out of your yearly reflection.
         </p>
       ) : (
-        <ul className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
-          {shown.map((p) => (
-            <LogItem key={p.id} mailbox={mailbox} prompt={p} onOpen={onOpen} />
-          ))}
-        </ul>
+        groups.map((g) => (
+          <div key={g.name} className="mb-9">
+            {topics.length > 1 && (
+              <div className="mb-3 flex items-baseline justify-between gap-4 px-1">
+                <h2 className="text-[20px] font-semibold tracking-[-0.015em]">{g.name}</h2>
+                <span className="shrink-0 text-[15px] tabular-nums text-[#6e6e73]">
+                  {g.items.length}
+                </span>
+              </div>
+            )}
+            <ul className="divide-y divide-[#e8e8ed] overflow-hidden rounded-[22px] bg-white">
+              {g.items.map((p) => (
+                <LogItem key={p.id} mailbox={mailbox} prompt={p} onOpen={onOpen} />
+              ))}
+            </ul>
+          </div>
+        ))
       )}
     </section>
   )
